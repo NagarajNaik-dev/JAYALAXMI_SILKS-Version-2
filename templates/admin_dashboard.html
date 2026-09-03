@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h2>Admin Dashboard: Orders Management</h2>
+</div>
+
+<div class="card premium-card p-3">
+  {% if orders %}
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="table-maroon">
+        <tr>
+          <th>Order ID</th>
+          <th>Customer</th>
+          <th>Date</th>
+          <th>Total</th>
+          <th>Status</th>
+          <th>Update Status</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for order in orders %}
+        <tr>
+          <td><strong>#{{ order.id }}</strong></td>
+          <td>
+            <div>{{ order.customer_name }}</div>
+            <small class="text-muted">{{ order.customer_email }}</small>
+          </td>
+          <td>{{ order.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+          <td>₹{{ order.total_amount }}</td>
+          <td>
+            {% if order.status == 'Pending' %}
+              <span class="badge bg-warning text-dark">{{ order.status }}</span>
+            {% elif order.status == 'Processing' %}
+              <span class="badge bg-info text-dark">{{ order.status }}</span>
+            {% elif order.status == 'Shipped' %}
+              <span class="badge bg-primary">{{ order.status }}</span>
+            {% elif order.status == 'Delivered' %}
+              <span class="badge bg-success">{{ order.status }}</span>
+            {% elif order.status == 'Cancelled' %}
+              <span class="badge bg-danger">{{ order.status }}</span>
+            {% else %}
+              <span class="badge bg-secondary">{{ order.status }}</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="post" action="{{ url_for('update_order_status', order_id=order.id) }}" class="d-flex align-items-center">
+              <select name="status" class="form-select form-select-sm me-2" style="width: auto;">
+                <option value="Pending" {% if order.status == 'Pending' %}selected{% endif %}>Pending</option>
+                <option value="Processing" {% if order.status == 'Processing' %}selected{% endif %}>Processing</option>
+                <option value="Shipped" {% if order.status == 'Shipped' %}selected{% endif %}>Shipped</option>
+                <option value="Delivered" {% if order.status == 'Delivered' %}selected{% endif %}>Delivered</option>
+                <option value="Cancelled" {% if order.status == 'Cancelled' %}selected{% endif %}>Cancelled</option>
+              </select>
+              <button type="submit" class="btn btn-sm btn-outline-maroon">Update</button>
+            </form>
+          </td>
+          <td>
+            <button type="button" class="btn btn-sm btn-gold" data-bs-toggle="modal" data-bs-target="#orderModal{{ order.id }}">
+              View
+            </button>
+          </td>
+        </tr>
+
+        <!-- Order Inspector Modal -->
+        <div class="modal fade" id="orderModal{{ order.id }}" tabindex="-1" aria-labelledby="orderModalLabel{{ order.id }}" aria-hidden="true">
+          <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+              <div class="modal-header bg-maroon text-white">
+                <h5 class="modal-title" id="orderModalLabel{{ order.id }}">Order #{{ order.id }} Details</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body">
+                <div class="row mb-4">
+                  <div class="col-sm-6">
+                    <h6 class="mb-3">Customer Details:</h6>
+                    <div><strong>{{ order.customer_name }}</strong></div>
+                    <div>Email: {{ order.customer_email }}</div>
+                    <div>Phone: {{ order.customer_phone }}</div>
+                  </div>
+                  <div class="col-sm-6">
+                    <h6 class="mb-3">Shipping Address:</h6>
+                    <div>{{ order.shipping_address | replace('\n', '<br>') | safe }}</div>
+                  </div>
+                </div>
+
+                <div class="table-responsive">
+                  <table class="table table-bordered">
+                    <thead class="table-light">
+                      <tr>
+                        <th>Item Name</th>
+                        <th>Price</th>
+                        <th>Qty</th>
+                        <th>Size</th>
+                        <th>Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for item in order.items %}
+                      <tr>
+                        <td>{{ item.name }}</td>
+                        <td>₹{{ item.price }}</td>
+                        <td>{{ item.qty }}</td>
+                        <td>{{ item.size if item.size else '-' }}</td>
+                        <td>₹{{ item.price * item.qty }}</td>
+                      </tr>
+                      {% endfor %}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td colspan="4" class="text-end"><strong>Total:</strong></td>
+                        <td><strong>₹{{ order.total_amount }}</strong></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                
+                <h6 class="mt-4">Status History Timeline:</h6>
+                <ul class="list-group list-group-flush mt-2">
+                  {% for event in order.status_history %}
+                  <li class="list-group-item d-flex justify-content-between align-items-center bg-light">
+                    <span><strong>{{ event.status }}</strong></span>
+                    <small class="text-muted">{{ event.timestamp }}</small>
+                  </li>
+                  {% endfor %}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-center py-5">
+    <h4 class="text-muted">No orders found in the system.</h4>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Hero banner section -->
+<div class="hero-banner">
+  <!-- Banner image -->
+  <img src="{{ url_for('static', filename='home_banner.jpg') }}" alt="Shop Banner">
+  
+  <!-- Overlay text and button on banner -->
+  <div class="hero-overlay">
+    <h1 class="display-5 text-white">Elegance in Every Thread</h1>
+    <p class="lead text-white">Discover premium silks for men, women, and children.</p>
+    <!-- Call-to-action button -->
+    <a href="{{ url_for('womenswear') }}" class="btn btn-gold btn-lg mt-2">Shop Now</a>
+  </div>
+</div>
+
+<!-- Category cards section -->
+<div class="row mt-5">
+  <!-- Menswear card -->
+  <div class="col-md-3">
+    <div class="card premium-card">
+      <div class="card-body">
+        <h5 class="card-title">Menswear👨</h5>
+        <p class="card-text">Premium Shirts, Dhothis and more.</p>
+        <a href="{{ url_for('menswear') }}" class="btn btn-maroon">Explore</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Womenswear card -->
+  <div class="col-md-3">
+    <div class="card premium-card">
+      <div class="card-body">
+        <h5 class="card-title">Womenswear🚺</h5>
+        <p class="card-text">Sarees, lehengas, and timeless designs.</p>
+        <a href="{{ url_for('womenswear') }}" class="btn btn-maroon">Explore</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Kidswear card -->
+  <div class="col-md-3">
+    <div class="card premium-card">
+      <div class="card-body">
+        <h5 class="card-title">Children Wear🚸</h5>
+        <p class="card-text">Festive outfits for your little stars.</p>
+        <a href="{{ url_for('kidswear') }}" class="btn btn-maroon">Explore</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Watches card -->
+  <div class="col-md-3">
+    <div class="card premium-card">
+      <div class="card-body">
+        <h5 class="card-title">Watches⌚</h5>
+        <p class="card-text">Timeless elegance, crafted for every moment.</p>
+        <a href="{{ url_for('watches') }}" class="btn btn-maroon">Explore</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}

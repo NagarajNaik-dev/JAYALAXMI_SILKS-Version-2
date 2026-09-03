@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row justify-content-center mt-5">
+  <div class="col-md-6 text-center">
+    <div class="card premium-card p-5">
+      <h1 class="text-danger mb-3"><i class="bi bi-shield-lock"></i> 403 Forbidden</h1>
+      <h4>Access Denied</h4>
+      <p class="text-muted mt-3">You do not have permission to access the administrative area. This section is restricted to administrators only.</p>
+      <div class="mt-4">
+        <a href="{{ url_for('home') }}" class="btn btn-maroon"><i class="bi bi-house"></i> Return Home</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row mb-4">
+  <div class="col-md-8">
+    <h2>Product Approvals</h2>
+    <p class="text-muted">Review products proposed by staff members. Approved items will immediately be added to the live catalog.</p>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col-md-12">
+    <div class="card premium-card p-3">
+      {% if pending %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead class="table-maroon">
+            <tr>
+              <th>Image</th>
+              <th>Product Details</th>
+              <th>Proposed By</th>
+              <th>Date</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in pending %}
+            <tr>
+              <td>
+                <img src="{{ url_for('static', filename='images/' ~ item.image_filename) }}" alt="Product Image" class="img-thumbnail" style="max-height: 80px; max-width: 80px; object-fit: cover;">
+              </td>
+              <td>
+                <h6 class="mb-1">{{ item.name }}</h6>
+                <small class="text-muted d-block">Price: ₹{{ item.price }}</small>
+                <span class="badge bg-secondary">{{ item.category }} &gt; {{ item.brand }}</span>
+              </td>
+              <td>User #{{ item.proposed_by_id }}</td>
+              <td>{{ item.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+              <td>
+                <div class="d-flex gap-2">
+                  <form method="post" action="{{ url_for('update_approval', pid=item.id, action='approve') }}">
+                    <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-check-circle"></i> Approve</button>
+                  </form>
+                  <form method="post" action="{{ url_for('update_approval', pid=item.id, action='reject') }}">
+                    <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-x-circle"></i> Reject</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="text-center py-5">
+        <h4 class="text-muted">No pending product proposals.</h4>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

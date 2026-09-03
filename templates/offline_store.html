@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Page heading -->
+<h2 class="mb-3">Offline store</h2>
+
+<!-- Store details card -->
+<div class="card premium-card p-3">
+  <!-- Store name -->
+  <p class="mb-1"><strong>Jayalaxmi Silks</strong></p>
+  <!-- Address lines -->
+  <p class="mb-1">Bannanje, Udupi, Udupi-Dist</p>
+  <p class="mb-1">Karnataka-576101</p>
+  <!-- Opening hours -->
+  <p class="mb-3">Open: 9:30 AM – 8:30 PM</p>
+
+  <!-- Embedded Google Map showing store location -->
+  <div class="ratio ratio-16x9">
+    <iframe
+      src="https://www.google.com/maps?q=Jayalakshmi+Silks,+Bannanje,+Udupi,+Karnataka&output=embed"
+      width="500"
+      height="350"
+      style="border:0;"
+      allowfullscreen=""
+      loading="lazy"
+      referrerpolicy="no-referrer-when-downgrade">
+    </iframe>
+  </div>
+</div>
+
+{% endblock %}

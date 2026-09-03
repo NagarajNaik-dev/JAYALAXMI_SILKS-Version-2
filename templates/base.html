@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <!-- Basic meta tags -->
+    <meta charset="UTF-8">
+    <title>Jayalaxmi Silks</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- Bootstrap CSS -->
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css"
+      rel="stylesheet">
+
+    <!-- Bootstrap Icons -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+
+    <!-- Custom theme stylesheet -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+
+    <!-- Navbar alignment fix: move these rules into theme.css once confirmed -->
+    <style>
+      .navbar-maroon .navbar-nav {
+        gap: 0.35rem;
+      }
+      .navbar-maroon .nav-link {
+        padding: 0.5rem 0.85rem;
+        display: flex;
+        align-items: center;
+      }
+      .navbar-maroon .brand-text {
+        color: #fff !important;
+        margin: 0;
+      }
+      @media (min-width: 992px) {
+        .navbar-maroon .navbar-nav {
+          align-items: center;
+        }
+      }
+    </style>
+</head>
+<body>
+
+<!-- Silk Fabric Loader -->
+<div id="silk-loader" class="silk-loader">
+  <div class="silk-fabric"></div>
+</div>
+
+<!-- Navigation bar -->
+<nav class="navbar navbar-expand-lg navbar-maroon">
+  <div class="container">
+    <!-- Brand logo and title -->
+    <a class="navbar-brand d-flex align-items-center" href="{{ url_for('home') }}">
+      <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" height="36" class="me-2">
+      <span class="brand-text fs-5 fs-lg-4 text-white text-nowrap">JAYALAXMI SILKS</span>
+    </a>
+
+    <!-- Mobile menu toggle button -->
+    <button class="navbar-toggler text-white" type="button" data-bs-toggle="collapse" data-bs-target="#nav">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+
+    <!-- Navbar links -->
+    <div class="collapse navbar-collapse" id="nav">
+      <ul class="navbar-nav ms-auto mb-2 mb-lg-0 align-items-lg-center">
+        <!-- Category links -->
+        <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('menswear') }}">Menswear</a></li>
+        <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('womenswear') }}">Womenswear</a></li>
+        <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('kidswear') }}">Kidswear</a></li>
+        <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('watches') }}">Watches</a></li>
+        <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('offline_store') }}">Offline Store</a></li>
+        <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('feedback') }}">Feedback</a></li>
+
+        <!-- Cart link with badge showing item count -->
+        <li class="nav-item">
+          <a class="nav-link position-relative text-nowrap" href="{{ url_for('view_cart') }}">
+            Cart
+            {% if cart_count and cart_count > 0 %}
+              <span class="badge bg-gold position-absolute top-0 start-100 translate-middle">{{ cart_count }}</span>
+            {% endif %}
+          </a>
+        </li>
+
+        <!-- Profile dropdown if user is logged in -->
+        {% if session.get('user_id') %}
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle text-nowrap" href="#" id="profileDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi bi-person-circle"></i> <!-- Profile icon -->
+            </a>
+            <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="profileDropdown">
+              <li class="dropdown-item text-center">
+                Welcome, {{ session.get('user_name') }}
+              </li>
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item" href="{{ url_for('my_orders') }}">My Orders</a></li>
+              {% if user_role == 'admin' %}
+              <li><a class="dropdown-item" href="{{ url_for('admin_dashboard') }}"><i class="bi bi-speedometer2 me-1"></i>Admin Dashboard</a></li>
+              {% endif %}
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item" href="{{ url_for('logout') }}">Logout</a></li>
+            </ul>
+          </li>
+        {% else %}
+          <!-- Google Sign-in link if user is not logged in -->
+          <li class="nav-item">
+            <a class="nav-link text-nowrap d-flex align-items-center" href="{{ url_for('auth_google') }}">
+              <i class="bi bi-google me-1 text-gold"></i> Sign in with Google
+            </a>
+          </li>
+        {% endif %}
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Flash messages (alerts for success, error, info) -->
+<div class="container mt-4">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      {% for category, message in messages %}
+        <div class="alert alert-{{ category }} premium-alert" role="alert">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+  {% endwith %}
+</div>
+
+<!-- Main content block (child templates will inject content here) -->
+<main class="container my-4">
+  {% block content %}{% endblock %}
+</main>
+
+<!-- Footer -->
+<footer class="footer-maroon mt-auto py-4">
+  <div class="container text-center text-white">
+    <p class="mb-1">© {{ 2026 }} Jayalaxmi Silks — Elegance in Every Thread</p>
+    <p class="small">Bannanje, Udupi, Karnataka • Premium Silks & Ethnic Wear</p>
+    <p class="small">Developed By Nagaraj Lakshman Naik</p>
+  </div>
+</footer>
+
+<!-- Bootstrap JS bundle -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  window.watsonAssistantChatOptions = {
+    integrationID: "b7729128-2dca-49d0-9ded-473f41c46567", // The ID of this integration.
+    region: "https://integrations.au-syd.assistant.watson.appdomain.cloud", // The region your integration is hosted in.
+    serviceInstanceID: "7c620667-e007-4480-9def-de76787781c5", // The ID of your service instance.
+    onLoad: async (instance) => { await instance.render(); }
+  };
+  setTimeout(function(){
+    const t=document.createElement('script');
+    t.src="https://web-chat.global.assistant.watson.appdomain.cloud/versions/" + (window.watsonAssistantChatOptions.clientVersion || 'latest') + "/WatsonAssistantChatEntry.js";
+    document.head.appendChild(t);
+  });
+
+  // Hide loader after 1.8s
+  window.addEventListener('load', function() {
+    setTimeout(function() {
+      const loader = document.getElementById('silk-loader');
+      if (loader) {
+        loader.style.opacity = '0';
+        setTimeout(() => loader.style.display = 'none', 500);
+      }
+    }, 1800);
+  });
+
+</script>
+</body>
+</html>

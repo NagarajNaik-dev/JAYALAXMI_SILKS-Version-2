@@ -1,0 +1,587 @@
+# Importing the essentials:
+# Flask for web framework, render_template for HTML pages,
+# request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
+# models.py holds our database setup and User/Feedback models.
+from flask import Flask, render_template, request, redirect, url_for, session, flash
+from models import db, User, Feedback, Order, PendingProduct, Product
+from werkzeug.utils import secure_filename
+from authlib.integrations.flask_client import OAuth
+from flask_migrate import Migrate
+from dotenv import load_dotenv
+from functools import wraps
+import os
+import datetime
+
+# Load environment variables from .env file (if it exists)
+load_dotenv()
+
+# Initialize the Flask app. The instance_relative_config=True lets us keep
+# config and database files in a separate "instance" folder.
+app = Flask(__name__, instance_relative_config=True)
+
+# --- SECURE SECRET KEY ---
+# Looks for a strong random key on Vercel, falls back to a development string locally
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev_fallback_key_only_unsecure')
+
+# --- DATABASE CONFIGURATION ---
+# Toggle between Supabase (Postgres) and local SQLite via USE_SUPABASE env var.
+# Set USE_SUPABASE=true in .env or Vercel env to use Supabase.
+# Set USE_SUPABASE=false (or omit) to use local SQLite.
+use_supabase = os.environ.get('USE_SUPABASE', 'false').strip().lower() == 'true'
+
+if use_supabase:
+    # --- SUPABASE (Postgres) ---
+    # Use the Supavisor connection-pooling URL (port 6543) for app traffic.
+    supabase_url = os.environ.get('SUPABASE_DB_URL', '')
+    if not supabase_url:
+        raise RuntimeError(
+            "USE_SUPABASE is true but SUPABASE_DB_URL is not set. "
+            "Add it to your .env or environment variables."
+        )
+    # Normalize: some providers use 'postgres://' but SQLAlchemy requires 'postgresql://'
+    if supabase_url.startswith("postgres://"):
+        supabase_url = supabase_url.replace("postgres://", "postgresql://", 1)
+    app.config['SQLALCHEMY_DATABASE_URI'] = supabase_url
+    # Connection pool settings tuned for Supavisor (port 6543)
+    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+        'pool_pre_ping': True,    # Verify connections before use (handles Supavisor timeouts)
+        'pool_size': 5,           # Max persistent connections in the pool
+        'max_overflow': 10,       # Extra connections allowed under load
+        'pool_recycle': 300,      # Recycle connections every 5 min (Supavisor default timeout)
+    }
+else:
+    # --- LOCAL SQLite FALLBACK ---
+    # Check if a DATABASE_URL is set (e.g. on Vercel) before falling back to file-based SQLite
+    db_url = os.environ.get('DATABASE_URL')
+    if db_url:
+        if db_url.startswith("postgres://"):
+            db_url = db_url.replace("postgres://", "postgresql://", 1)
+        app.config['SQLALCHEMY_DATABASE_URI'] = db_url
+    else:
+        os.makedirs(app.instance_path, exist_ok=True)
+        app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + os.path.join(app.instance_path, 'shop.db')
+
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+# Hook up SQLAlchemy and Flask-Migrate with our app.
+db.init_app(app)
+migrate = Migrate(app, db)
+
+# --- GOOGLE OAUTH SETUP ---
+oauth = OAuth(app)
+oauth.register(
+    name='google',
+    client_id=os.environ.get('GOOGLE_CLIENT_ID'),
+    client_secret=os.environ.get('GOOGLE_CLIENT_SECRET'),
+    server_metadata_url='https://accounts.google.com/.well-known/openid-configuration',
+    client_kwargs={
+        'scope': 'openid email profile'
+    }
+)
+
+def get_product_by_id(pid):
+    return Product.query.get(pid)
+
+# Decorator to restrict routes to admin only
+def admin_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if session.get('user_role') != 'admin':
+            return render_template('admin_403.html'), 403
+        return f(*args, **kwargs)
+    return decorated_function
+
+# Decorator to restrict routes to admin or staff
+def staff_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if session.get('user_role') not in ['admin', 'staff']:
+            return render_template('admin_403.html'), 403
+        return f(*args, **kwargs)
+    return decorated_function
+
+# Context processor: inject cart count into all templates.
+# This way, the navbar can always show how many items are in the cart.
+@app.context_processor
+def inject_cart_count():
+    cart = session.get('cart', [])
+    return {"cart_count": sum(item['qty'] for item in cart)}
+
+
+# Routes (pages)
+
+# Home page
+@app.route('/')
+def home():
+    return render_template("home.html")
+
+# --- GOOGLE OAUTH AUTHENTICATION ROUTES ---
+
+@app.route('/auth/google')
+def auth_google():
+    """Redirect user to Google OAuth consent screen."""
+    redirect_uri = url_for('auth_google_callback', _external=True)
+    return oauth.google.authorize_redirect(redirect_uri)
+
+@app.route('/auth/google/callback')
+def auth_google_callback():
+    """Handle the callback from Google OAuth."""
+    try:
+        token = oauth.google.authorize_access_token()
+    except Exception as e:
+        flash(f"Google authentication failed: {e}", "danger")
+        return redirect(url_for('login'))
+
+    user_info = token.get('userinfo')
+    if not user_info:
+        try:
+            user_info = oauth.google.userinfo(token=token)
+        except Exception:
+            pass
+
+    if not user_info or not user_info.get('email'):
+        flash("Could not retrieve email from Google profile.", "danger")
+        return redirect(url_for('login'))
+
+    email = user_info['email'].strip().lower()
+    name = user_info.get('name') or user_info.get('given_name') or email.split('@')[0]
+    google_id = str(user_info.get('sub'))
+
+    # Look up user by email to handle returning users, legacy password accounts, and pre-added staff
+    user = User.query.filter_by(email=email).first()
+
+    if user:
+        # Returning user or pre-existing account: link google_id if missing
+        if not user.google_id and google_id:
+            user.google_id = google_id
+        if not user.name and name:
+            user.name = name
+        db.session.commit()
+    else:
+        # Brand-new user: register with role based on ADMIN_EMAIL
+        admin_email = os.environ.get('ADMIN_EMAIL', 'nn936616@gmail.com').strip().lower()
+        role = 'admin' if email == admin_email else 'customer'
+        user = User(
+            name=name,
+            email=email,
+            google_id=google_id,
+            role=role
+        )
+        db.session.add(user)
+        db.session.commit()
+
+    # Save user session
+    session['user_id'] = user.id
+    session['user_name'] = user.name
+    session['user_role'] = user.role
+    flash(f"Welcome, {user.name}!", "success")
+    return redirect(url_for('home'))
+
+# Single login / register entry point pointing to Google OAuth
+@app.route('/login')
+@app.route('/register')
+def login():
+    if session.get('user_id'):
+        return redirect(url_for('home'))
+    return render_template("login.html")
+
+# Logout: clears session and returns to home.
+@app.route('/logout')
+def logout():
+    session.clear()
+    flash("Logged out successfully.", "info")
+    return redirect(url_for('home'))
+
+# Category view: show products in a given category.
+@app.route('/category/<string:category>')
+def category_view(category):
+    products = Product.query.filter(db.func.lower(Product.category) == category.lower()).order_by(Product.id).all()
+    if not products:
+        flash("Category not found.", "danger")
+        return redirect(url_for('home'))
+    return render_template("products.html", category=category, products=products)
+
+@app.route('/product/<int:pid>')
+def product_detail(pid):
+    product = get_product_by_id(pid)
+    if not product:
+        flash("Product not found.", "danger")
+        return redirect(url_for('home'))
+    
+    needs_sizing = True
+    if product.brand == 'Sarees' or product.category.lower() == 'watches':
+        needs_sizing = False
+    
+    return render_template("product_detail.html", product=product, needs_sizing=needs_sizing)
+
+# Add product to cart by ID.
+@app.route('/add_to_cart/<int:pid>', methods=['GET', 'POST'])
+def add_to_cart(pid):
+    # Require login
+    if 'user_id' not in session:
+        flash("Please log in to add items to your cart.", "warning")
+        return redirect(url_for('login'))
+
+    product = get_product_by_id(pid)
+    if not product:
+        flash("Product not found.", "danger")
+        return redirect(url_for('home'))
+
+    size = request.args.get('size') or request.form.get('size')
+    
+    needs_sizing = True
+    if product.brand == 'Sarees' or product.category.lower() == 'watches':
+        needs_sizing = False
+        size = None
+        
+    if needs_sizing and not size:
+        flash("Please select a size.", "warning")
+        return redirect(url_for('product_detail', pid=pid))
+
+    cart = session.get('cart', [])
+    # If product already in cart with same size, increase qty.
+    for item in cart:
+        if item['id'] == pid and item.get('size') == size:
+            item['qty'] += 1
+            break
+    else:
+        # Otherwise, add new entry.
+        cart.append({
+            "id": product.id,
+            "name": product.name,
+            "price": product.price,
+            "qty": 1,
+            "size": size
+        })
+    session['cart'] = cart
+    flash(f"Added {product.name} to cart.", "success")
+    return redirect(url_for('view_cart'))
+
+# Cart page: shows items, subtotal, discount, and final total.
+@app.route('/cart')
+def view_cart():
+    # Require login before showing cart
+    if 'user_id' not in session:
+        flash("Please log in to view your cart.", "warning")
+        return redirect(url_for('login'))
+
+    cart = session.get('cart', [])
+    subtotal = sum(item['price'] * item['qty'] for item in cart)
+    total_items = sum(item['qty'] for item in cart)
+
+    # Simple discount rule: buy 2+ items → 10% off.
+    discount = 0
+    if total_items >= 2:
+        discount = round(subtotal * 0.10, 2)
+        flash("Discount applied: 10% off!", "success")
+
+    final_total = round(subtotal - discount, 2)
+
+    return render_template(
+        "cart.html",
+        cart=cart,
+        subtotal=subtotal,
+        discount=discount,
+        final_total=final_total
+    )
+# Remove an item from cart.
+@app.route('/remove_item/<int:pid>')
+def remove_item(pid):
+    cart = session.get('cart', [])
+    cart = [item for item in cart if item['id'] != pid]
+    session['cart'] = cart
+    flash("Item removed.", "info")
+    return redirect(url_for('view_cart'))
+
+# Update quantity of a cart item.
+@app.route('/update_qty/<int:pid>', methods=['POST'])
+def update_qty(pid):
+    qty = int(request.form.get('qty', 1))
+    cart = session.get('cart', [])
+    for item in cart:
+        if item['id'] == pid:
+            item['qty'] = max(1, qty)  # Prevent zero or negative qty.
+            break
+    session['cart'] = cart
+    flash("Quantity updated.", "success")
+    return redirect(url_for('view_cart'))
+
+# Checkout: process order
+@app.route('/checkout', methods=['GET', 'POST'])
+def checkout():
+    if 'user_id' not in session:
+        flash("Please log in to checkout.", "warning")
+        return redirect(url_for('login'))
+        
+    cart = session.get('cart', [])
+    if not cart:
+        flash("Your cart is empty.", "warning")
+        return redirect(url_for('home'))
+
+    subtotal = sum(item['price'] * item['qty'] for item in cart)
+    total_items = sum(item['qty'] for item in cart)
+    discount = round(subtotal * 0.10, 2) if total_items >= 2 else 0
+    final_total = round(subtotal - discount, 2)
+
+    if request.method == 'POST':
+        phone = request.form.get('phone', '').strip()
+        address = request.form.get('address', '').strip()
+        
+        if not phone or not address:
+            flash("Shipping details are required.", "warning")
+            return render_template("checkout.html", final_total=final_total)
+            
+        user = User.query.get(session['user_id'])
+        
+        order = Order(
+            user_id=user.id,
+            customer_name=user.name,
+            customer_email=user.email,
+            customer_phone=phone,
+            shipping_address=address,
+            total_amount=final_total,
+            status='Pending',
+            items=cart,
+            status_history=[{'status': 'Pending', 'timestamp': datetime.datetime.utcnow().isoformat()}]
+        )
+        db.session.add(order)
+        db.session.commit()
+        
+        session['cart'] = []
+        flash("Order placed successfully!", "success")
+        return redirect(url_for('my_orders'))
+        
+    return render_template("checkout.html", final_total=final_total)
+
+# Offline store info page.
+@app.route('/offline-store')
+def offline_store():
+    return render_template("offline_store.html")
+
+@app.route('/feedback', methods=['GET', 'POST'])
+def feedback():
+    # Check if user is logged in
+    if 'user_id' not in session:
+        flash("Please log in to submit feedback.", "warning")
+        return redirect(url_for('login'))
+
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        email = request.form.get('email', '').strip()
+        message = request.form.get('message', '').strip()
+
+        # Validate fields
+        if not name or not email or not message:
+            flash("All fields are required.", "warning")
+            return render_template("feedback.html")
+
+        # Save feedback
+        fb = Feedback(name=name, email=email, message=message)
+        db.session.add(fb)
+        db.session.commit()
+
+        flash("Thank you for your feedback!", "success")
+        return redirect(url_for('home'))
+
+    # GET request → show feedback form
+    return render_template("feedback.html")
+
+# Menswear landing page: shows list of brands.
+@app.route('/menswear')
+def menswear():
+    brands = [b[0] for b in db.session.query(Product.brand).filter(db.func.lower(Product.category) == 'menswear').group_by(Product.brand).order_by(db.func.min(Product.id)).all()]
+    return render_template("menswear.html", brands=brands)
+
+@app.route('/menswear/<string:brand>')
+def menswear_brand(brand):
+    # Show products for a specific menswear brand
+    items = Product.query.filter(db.func.lower(Product.category) == 'menswear', Product.brand == brand).order_by(Product.id).all()
+    if items:
+        return render_template("brand.html", brand=brand, products=items)
+    else:
+        flash("Brand not found", "warning")
+        return redirect(url_for('menswear'))
+
+@app.route('/womenswear')
+def womenswear():
+    brands = [b[0] for b in db.session.query(Product.brand).filter(db.func.lower(Product.category) == 'womenswear').group_by(Product.brand).order_by(db.func.min(Product.id)).all()]
+    return render_template("womenswear.html", brands=brands)
+
+@app.route('/womenswear/<string:brand>')
+def womenswear_brand(brand):
+    # Show products for a specific womenswear brand
+    items = Product.query.filter(db.func.lower(Product.category) == 'womenswear', Product.brand == brand).order_by(Product.id).all()
+    if items:
+        return render_template("womenswear_brand.html", brand=brand, items=items)
+    else:
+        flash("Brand not found", "warning")
+        return redirect(url_for('womenswear'))
+
+@app.route('/kidswear')
+def kidswear():
+    brands = [b[0] for b in db.session.query(Product.brand).filter(Product.category.in_(['Kidswear', 'Children Wear'])).group_by(Product.brand).order_by(db.func.min(Product.id)).all()]
+    return render_template("kidswear.html", brands=brands)
+
+@app.route('/kidswear/<string:brand>')
+def kidswear_brand(brand):
+    # Show products for a specific kidswear brand
+    items = Product.query.filter(Product.category.in_(['Kidswear', 'Children Wear']), Product.brand == brand).order_by(Product.id).all()
+    if items:
+        return render_template("kidswear_brand.html", brand=brand, items=items)
+    else:
+        flash("Brand not found", "warning")
+        return redirect(url_for('kidswear'))
+
+@app.route('/watches')
+def watches():
+    brands = [b[0] for b in db.session.query(Product.brand).filter(db.func.lower(Product.category) == 'watches').group_by(Product.brand).order_by(db.func.min(Product.id)).all()]
+    return render_template("watches.html", brands=brands)
+
+@app.route('/watches/<string:brand>')
+def watches_brand(brand):
+    # Show products for a specific watches brand
+    items = Product.query.filter(db.func.lower(Product.category) == 'watches', Product.brand == brand).order_by(Product.id).all()
+    if items:
+        return render_template("watches_brand.html", brand=brand, products=items)
+    else:
+        flash("Brand not found", "warning")
+        return redirect(url_for('watches'))
+
+@app.context_processor
+def inject_user():
+    return dict(
+        user_name=session.get("user_name", "Guest"),
+        user_role=session.get("user_role", "customer")
+    )
+
+@app.route('/my-orders')
+def my_orders():
+    if 'user_id' not in session:
+        flash("Please log in to view orders.", "warning")
+        return redirect(url_for('login'))
+    orders = Order.query.filter_by(user_id=session['user_id']).order_by(Order.id.desc()).all()
+    return render_template("my_orders.html", orders=orders)
+
+@app.route('/orders/<int:order_id>/cancel', methods=['POST'])
+def cancel_order(order_id):
+    if 'user_id' not in session:
+        return render_template('admin_403.html'), 403
+    order = Order.query.get_or_404(order_id)
+    if order.user_id != session['user_id']:
+        return render_template('admin_403.html'), 403
+    if order.status in ['Pending', 'Processing']:
+        order.status = 'Cancelled'
+        history = list(order.status_history)
+        history.append({'status': 'Cancelled', 'timestamp': datetime.datetime.utcnow().isoformat()})
+        order.status_history = history
+        db.session.commit()
+        flash("Order cancelled successfully.", "success")
+    else:
+        flash("Order cannot be cancelled at this stage.", "danger")
+    return redirect(url_for('my_orders'))
+
+@app.route('/admin/dashboard')
+@staff_required
+def admin_dashboard():
+    orders = Order.query.order_by(Order.id.desc()).all()
+    return render_template("admin_dashboard.html", orders=orders)
+
+@app.route('/admin/order/<int:order_id>/status', methods=['POST'])
+@staff_required
+def update_order_status(order_id):
+    order = Order.query.get_or_404(order_id)
+    new_status = request.form.get('status')
+    if new_status in ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']:
+        order.status = new_status
+        history = list(order.status_history)
+        history.append({'status': new_status, 'timestamp': datetime.datetime.utcnow().isoformat()})
+        order.status_history = history
+        db.session.commit()
+        flash(f"Order #{order.id} status updated to {new_status}.", "success")
+    return redirect(url_for('admin_dashboard'))
+
+# --- NEW STAFF & APPROVAL ROUTES ---
+
+@app.route('/admin/staff')
+@admin_required
+def admin_staff():
+    staff_members = User.query.filter_by(role='staff').all()
+    return render_template('admin_staff.html', staff=staff_members)
+
+@app.route('/admin/staff/add', methods=['POST'])
+@admin_required
+def admin_add_staff():
+    name = request.form.get('name', '').strip()
+    email = request.form.get('email', '').strip().lower()
+    if not name or not email:
+        flash("Name and email are required.", "warning")
+        return redirect(url_for('admin_staff'))
+    if User.query.filter_by(email=email).first():
+        flash("An account with this email already exists.", "danger")
+    else:
+        new_staff = User(name=name, email=email, role='staff')
+        db.session.add(new_staff)
+        db.session.commit()
+        flash(f"Staff member '{name}' ({email}) added successfully. They can now sign in using their Google account.", "success")
+    return redirect(url_for('admin_staff'))
+
+@app.route('/staff/propose-product', methods=['GET', 'POST'])
+@staff_required
+def propose_product():
+    if request.method == 'POST':
+        name = request.form.get('name')
+        category = request.form.get('category')
+        brand = request.form.get('brand')
+        price = request.form.get('price')
+        image = request.files.get('image')
+        
+        if image and image.filename:
+            filename = secure_filename(image.filename)
+            image.save(os.path.join(app.static_folder, 'images', filename))
+            
+            proposal = PendingProduct(
+                name=name, category=category, brand=brand, 
+                price=float(price), image_filename=filename, 
+                proposed_by_id=session['user_id']
+            )
+            db.session.add(proposal)
+            db.session.commit()
+            flash("Product proposed successfully! Waiting for Admin approval.", "success")
+            return redirect(url_for('propose_product'))
+    return render_template('propose_product.html')
+
+@app.route('/admin/approvals')
+@admin_required
+def admin_approvals():
+    pending = PendingProduct.query.filter_by(status='pending').all()
+    return render_template('admin_approvals.html', pending=pending)
+
+@app.route('/admin/approvals/<int:pid>/<action>', methods=['POST'])
+@admin_required
+def update_approval(pid, action):
+    proposal = PendingProduct.query.get_or_404(pid)
+    if action == 'approve':
+        proposal.status = 'approved'
+        # Persist the newly approved product into the Product database table
+        new_product = Product(
+            name=proposal.name,
+            category=proposal.category,
+            brand=proposal.brand,
+            price=proposal.price,
+            img=proposal.image_filename
+        )
+        db.session.add(new_product)
+        db.session.commit()
+        flash(f"Product '{proposal.name}' approved and added to catalog!", "success")
+    elif action == 'reject':
+        proposal.status = 'rejected'
+        db.session.commit()
+        flash("Product rejected.", "warning")
+    return redirect(url_for('admin_approvals'))
+
+# Startup Logic
+with app.app_context():
+    db.create_all()
+
+if __name__ == "__main__":
+    app.run(debug=True)

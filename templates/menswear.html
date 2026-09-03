@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="mb-3 text-center">Menswear Brands</h2>
+
+<!-- Brand logos section -->
+<div class="row">
+  {% for b in brands %}
+  <div class="col-md-4 col-sm-6 col-12 mb-4">
+    <div class="card premium-card h-100 text-center">
+      <!-- Brand logo -->
+      <img src="{{ url_for('static', filename='images/' ~ b|lower|replace(' ', '_') ~ '.png') }}"
+           alt="{{ b }}" class="card-img-top img-fluid p-3" style="max-height:160px; object-fit:contain;">
+
+      <!--  brand name + Explore button -->
+      <div class="card-body d-flex flex-column justify-content-between">
+        <h5 class="card-title brand-text">{{ b }}</h5>
+        <a href="{{ url_for('menswear_brand', brand=b) }}" class="btn btn-maroon mt-2">Explore</a>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

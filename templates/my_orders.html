@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="mb-4">My Orders</h2>
+
+{% if orders %}
+<div class="table-responsive">
+  <table class="table table-bordered table-hover">
+    <thead class="table-maroon">
+      <tr>
+        <th>Order ID</th>
+        <th>Date</th>
+        <th>Items</th>
+        <th>Total</th>
+        <th>Status</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for order in orders %}
+      <tr>
+        <td>#{{ order.id }}</td>
+        <td>{{ order.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td>
+          <ul class="list-unstyled mb-0">
+            {% for item in order.items %}
+            <li>{{ item.qty }}x {{ item.name }} {% if item.size %}(Size: {{ item.size }}){% endif %}</li>
+            {% endfor %}
+          </ul>
+        </td>
+        <td>₹{{ order.total_amount }}</td>
+        <td>
+          {% if order.status == 'Pending' %}
+            <span class="badge bg-warning text-dark">{{ order.status }}</span>
+          {% elif order.status == 'Processing' %}
+            <span class="badge bg-info text-dark">{{ order.status }}</span>
+          {% elif order.status == 'Shipped' %}
+            <span class="badge bg-primary">{{ order.status }}</span>
+          {% elif order.status == 'Delivered' %}
+            <span class="badge bg-success">{{ order.status }}</span>
+          {% elif order.status == 'Cancelled' %}
+            <span class="badge bg-danger">{{ order.status }}</span>
+          {% else %}
+            <span class="badge bg-secondary">{{ order.status }}</span>
+          {% endif %}
+          
+          <!-- View History Btn -->
+          <button type="button" class="btn btn-sm btn-link" data-bs-toggle="modal" data-bs-target="#historyModal{{ order.id }}">
+            Timeline
+          </button>
+        </td>
+        <td>
+          {% if order.status in ['Pending', 'Processing'] %}
+          <form method="post" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Are you sure you want to cancel this order?');">
+            <button type="submit" class="btn btn-sm btn-outline-danger">Cancel</button>
+          </form>
+          {% else %}
+          <button class="btn btn-sm btn-outline-secondary" disabled title="Order is {{ order.status }} and cannot be cancelled">Cancel</button>
+          {% endif %}
+        </td>
+      </tr>
+      
+      <!-- History Modal -->
+      <div class="modal fade" id="historyModal{{ order.id }}" tabindex="-1" aria-labelledby="historyModalLabel{{ order.id }}" aria-hidden="true">
+        <div class="modal-dialog">
+          <div class="modal-content">
+            <div class="modal-header bg-maroon text-white">
+              <h5 class="modal-title" id="historyModalLabel{{ order.id }}">Order #{{ order.id }} Timeline</h5>
+              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <ul class="list-group list-group-flush">
+                {% for event in order.status_history %}
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                  {{ event.status }}
+                  <span class="badge bg-light text-dark rounded-pill">{{ event.timestamp }}</span>
+                </li>
+                {% endfor %}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="alert alert-info premium-alert">You haven't placed any orders yet.</div>
+{% endif %}
+
+{% endblock %}

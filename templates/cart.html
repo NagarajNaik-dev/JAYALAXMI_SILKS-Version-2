@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Cart heading -->
+<h2 class="mb-3">Your Cart</h2>
+
+<!-- Check if cart has items -->
+{% if cart and cart|length > 0 %}
+<table class="table table-bordered">
+  <!-- Table header -->
+  <thead class="table-maroon">
+    <tr>
+      <th>Product</th>
+      <th>Price</th>
+      <th>Quantity</th>
+      <th>Subtotal</th>
+      <th>Action</th>
+    </tr>
+  </thead>
+  
+  <!-- Table body with cart items -->
+  <tbody>
+    {% for item in cart %}
+    <tr>
+      <!-- Product name -->
+      <td>
+        {{ item.name }}
+        {% if item.size %}
+          <br><small class="text-muted">Size: <strong>{{ item.size }}</strong></small>
+        {% endif %}
+      </td>
+      <!-- Product price -->
+      <td>₹{{ item.price }}</td>
+      
+      <!-- Quantity update form -->
+      <td style="max-width:120px;">
+        <form method="post" action="{{ url_for('update_qty', pid=item.id) }}" class="d-flex">
+          <input type="number" name="qty" value="{{ item.qty }}" min="1" class="form-control me-2">
+          <button class="btn btn-maroon btn-sm">Update</button>
+        </form>
+      </td>
+      
+      <!-- Subtotal for this item -->
+      <td>₹{{ item.price * item.qty }}</td>
+      
+      <!-- Remove item button -->
+      <td>
+        <a href="{{ url_for('remove_item', pid=item.id) }}" class="btn btn-outline-maroon btn-sm">Remove</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<!-- Cart summary section -->
+<div class="card premium-card p-3">
+  <p class="mb-1"><strong>Subtotal:</strong> ₹{{ subtotal }}</p>
+
+  {% if discount > 0 %}
+    <p class="mb-1 text-success">
+      🎉 Discount applied: 10% off (₹{{ discount }})
+    </p>
+  {% else %}
+    <p class="mb-1"><strong>Discount:</strong> ₹0</p>
+  {% endif %}
+
+  <h4 class="mb-3"><strong>Final Total:</strong> ₹{{ final_total }}</h4>
+  
+  <!-- Checkout button -->
+  <a href="{{ url_for('checkout') }}" class="btn btn-gold">Checkout</a>
+</div>
+{% else %}
+<!-- Message when cart is empty -->
+<div class="alert alert-warning premium-alert">Your cart is empty.</div>
+{% endif %}
+
+{% endblock %}

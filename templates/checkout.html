@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="mb-4">Checkout</h2>
+<div class="row">
+  <div class="col-md-7">
+    <div class="card premium-card p-4 mb-4">
+      <h4 class="mb-3">Shipping Details</h4>
+      <form method="post" action="{{ url_for('checkout') }}">
+        <div class="mb-3">
+          <label for="phone" class="form-label">Phone Number *</label>
+          <input type="tel" class="form-control" id="phone" name="phone" required placeholder="Enter your mobile number">
+        </div>
+        <div class="mb-3">
+          <label for="address" class="form-label">Complete Shipping Address *</label>
+          <textarea class="form-control" id="address" name="address" rows="4" required placeholder="Enter your full address with pincode"></textarea>
+        </div>
+        <button type="submit" class="btn btn-gold btn-lg mt-2">Place Order (Cash on Delivery)</button>
+      </form>
+    </div>
+  </div>
+  
+  <div class="col-md-5">
+    <div class="card premium-card p-4 bg-light">
+      <h4 class="mb-3">Order Summary</h4>
+      <ul class="list-group mb-3">
+        {% for item in session.get('cart', []) %}
+        <li class="list-group-item d-flex justify-content-between lh-sm">
+          <div>
+            <h6 class="my-0">{{ item.name }}</h6>
+            <small class="text-muted">Qty: {{ item.qty }} {% if item.size %}| Size: {{ item.size }}{% endif %}</small>
+          </div>
+          <span class="text-muted">₹{{ item.price * item.qty }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <hr>
+      <div class="d-flex justify-content-between mb-2">
+        <span>Total (INR)</span>
+        <strong>₹{{ final_total }}</strong>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

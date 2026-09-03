@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row mt-4">
+  <div class="col-md-6 mb-4 text-center">
+    <!-- Product image -->
+    <img src="{{ url_for('static', filename='images/' ~ product.img) }}" 
+         class="img-fluid rounded premium-card" alt="{{ product.name }}" style="max-height: 500px; object-fit: contain;">
+  </div>
+  
+  <div class="col-md-6 mb-4">
+    <h2 class="mb-2">{{ product.name }}</h2>
+    <h4 class="mb-4 text-maroon">₹{{ product.price }}</h4>
+    <p class="text-muted mb-4">Category: {{ product.category }} {% if product.sub_category %} - {{ product.sub_category }} {% endif %}</p>
+
+    <form method="post" action="{{ url_for('add_to_cart', pid=product.id) }}" id="addToCartForm">
+      
+      {% if needs_sizing %}
+      <div class="mb-4">
+        <h5>Select Size</h5>
+        <div class="btn-group" role="group" aria-label="Size selection">
+          <input type="radio" class="btn-check size-radio" name="size" id="sizeS" value="S" required>
+          <label class="btn btn-outline-maroon" for="sizeS">S</label>
+
+          <input type="radio" class="btn-check size-radio" name="size" id="sizeM" value="M">
+          <label class="btn btn-outline-maroon" for="sizeM">M</label>
+
+          <input type="radio" class="btn-check size-radio" name="size" id="sizeL" value="L">
+          <label class="btn btn-outline-maroon" for="sizeL">L</label>
+
+          <input type="radio" class="btn-check size-radio" name="size" id="sizeXL" value="XL">
+          <label class="btn btn-outline-maroon" for="sizeXL">XL</label>
+        </div>
+        <div id="sizeValidationMsg" class="text-danger mt-2" style="display:none;">Please select a size before adding to cart.</div>
+      </div>
+      {% endif %}
+
+      <button type="submit" class="btn btn-maroon btn-lg mt-3" id="addToCartBtn">
+        <i class="bi bi-cart-plus"></i> Add to Cart
+      </button>
+    </form>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const form = document.getElementById('addToCartForm');
+  const needsSizing = {{ needs_sizing | lower }};
+  const validationMsg = document.getElementById('sizeValidationMsg');
+
+  if(needsSizing) {
+    form.addEventListener('submit', function(e) {
+      const selectedSize = document.querySelector('input[name="size"]:checked');
+      if (!selectedSize) {
+        e.preventDefault();
+        validationMsg.style.display = 'block';
+      }
+    });
+
+    const radios = document.querySelectorAll('.size-radio');
+    radios.forEach(r => {
+      r.addEventListener('change', () => {
+        validationMsg.style.display = 'none';
+      });
+    });
+  }
+});
+</script>
+{% endblock %}

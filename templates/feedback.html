@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Page heading -->
+<h2 class="mb-3">Feedback</h2>
+
+<div class="row">
+  <div class="col-md-8">
+    <!-- Feedback form card -->
+    <div class="card premium-card p-3">
+      <form method="post">
+        
+        <!-- Name input field -->
+        <div class="mb-3">
+          <label class="form-label">Name</label>
+          <input type="text" name="name" class="form-control" required>
+        </div>
+        
+        <!-- Email input field -->
+        <div class="mb-3">
+          <label class="form-label">Email</label>
+          <input type="email" name="email" class="form-control" required>
+        </div>
+        
+        <!-- Message textarea -->
+        <div class="mb-3">
+          <label class="form-label">Message</label>
+          <textarea name="message" rows="4" class="form-control" required></textarea>
+        </div>
+        
+        <!-- Submit button -->
+        <button class="btn btn-maroon">Submit</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
