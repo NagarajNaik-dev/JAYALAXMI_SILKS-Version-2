@@ -1,60 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="row mb-4">
-  <div class="col-md-8">
-    <h2>Staff Management</h2>
-    <p class="text-muted">Manage your staff accounts below. Staff can propose new products and manage orders.</p>
-  </div>
-</div>
-
-<div class="row">
-  <!-- Add New Staff Form -->
-  <div class="col-md-4 mb-4">
-    <div class="card premium-card p-3">
-      <h4 class="mb-3">Add New Staff</h4>
-      <form method="post" action="{{ url_for('admin_add_staff') }}">
-        <div class="mb-3">
-          <label class="form-label">Name</label>
-          <input type="text" name="name" class="form-control" required placeholder="Staff Name">
-        </div>
-        <div class="mb-3">
-          <label class="form-label">Google Email</label>
-          <input type="email" name="email" class="form-control" required placeholder="staff@example.com">
-          <small class="text-muted">Staff will authenticate using this Google email address.</small>
-        </div>
-        <button type="submit" class="btn btn-maroon w-100">Add Staff Member</button>
-      </form>
-    </div>
-  </div>
-
-  <!-- Existing Staff List -->
-  <div class="col-md-8">
-    <div class="card premium-card p-3">
-      <h4 class="mb-3">Current Staff Members</h4>
-      {% if staff %}
-      <div class="table-responsive">
-        <table class="table table-hover">
-          <thead class="table-maroon">
-            <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Joined Date</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for member in staff %}
-            <tr>
-              <td><strong>{{ member.name }}</strong></td>
-              <td>{{ member.email }}</td>
-              <td>{{ member.created_at.strftime('%Y-%m-%d') }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+<div class="row justify-content-center">
+  <div class="col-md-8 text-center py-5">
+    <div class="card premium-card p-5">
+      <h3 class="text-maroon mb-3"><i class="bi bi-people-fill me-2"></i>Staff Management Has Moved</h3>
+      <p class="text-muted mb-4">
+        Staff accounts are now managed via the unified <strong>User &amp; Role Management</strong> page. You can promote registered Google users to staff or remove staff privileges directly.
+      </p>
+      <div>
+        <a href="{{ url_for('admin_users') }}" class="btn btn-maroon btn-lg">
+          <i class="bi bi-people me-2"></i>Go to User Management
+        </a>
       </div>
-      {% else %}
-      <p class="text-muted">No staff members found. Add one on the left.</p>
-      {% endif %}
     </div>
   </div>
 </div>

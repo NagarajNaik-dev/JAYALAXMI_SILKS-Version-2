@@ -1,8 +1,88 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <h2>Admin Dashboard: Orders Management</h2>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+  <div>
+    <h2 class="text-maroon mb-1"><i class="bi bi-shield-lock-fill me-2"></i>Admin Dashboard</h2>
+    <p class="text-muted mb-0">Overview of store operations, user roles, product proposals, and customer orders.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{{ url_for('admin_users') }}" class="btn btn-maroon btn-sm">
+      <i class="bi bi-people me-1"></i>Manage Users
+    </a>
+    <a href="{{ url_for('admin_approvals') }}" class="btn btn-gold btn-sm">
+      <i class="bi bi-clock-history me-1"></i>Approvals
+      {% if pending_approvals_count and pending_approvals_count > 0 %}
+        <span class="badge bg-danger ms-1">{{ pending_approvals_count }}</span>
+      {% endif %}
+    </a>
+    <a href="{{ url_for('staff_dashboard') }}" class="btn btn-outline-maroon btn-sm">
+      <i class="bi bi-briefcase me-1"></i>Staff View
+    </a>
+  </div>
 </div>
+
+<!-- Admin Quick Access Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-lg-3">
+    <a href="{{ url_for('admin_users') }}" class="text-decoration-none">
+      <div class="card p-3 border-0 shadow-sm h-100 bg-white rounded-3 hover-lift">
+        <div class="d-flex justify-content-between align-items-center">
+          <div>
+            <div class="text-muted small text-uppercase fw-semibold">Users / Staff</div>
+            <div class="fs-4 fw-bold text-maroon">{{ user_count }} <span class="fs-6 text-muted fw-normal">({{ staff_count }} staff)</span></div>
+          </div>
+          <div class="fs-2 text-maroon opacity-75"><i class="bi bi-people-fill"></i></div>
+        </div>
+        <div class="mt-2 text-maroon small fw-semibold"><i class="bi bi-gear-fill me-1"></i>Manage Roles &rarr;</div>
+      </div>
+    </a>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <a href="{{ url_for('admin_approvals') }}" class="text-decoration-none">
+      <div class="card p-3 border-0 shadow-sm h-100 bg-white rounded-3 hover-lift">
+        <div class="d-flex justify-content-between align-items-center">
+          <div>
+            <div class="text-muted small text-uppercase fw-semibold">Pending Proposals</div>
+            <div class="fs-4 fw-bold {% if pending_approvals_count > 0 %}text-danger{% else %}text-success{% endif %}">
+              {{ pending_approvals_count }}
+            </div>
+          </div>
+          <div class="fs-2 text-gold opacity-75"><i class="bi bi-hourglass-split"></i></div>
+        </div>
+        <div class="mt-2 text-maroon small fw-semibold"><i class="bi bi-check2-circle me-1"></i>Review Products &rarr;</div>
+      </div>
+    </a>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <a href="{{ url_for('staff_add_product') }}" class="text-decoration-none">
+      <div class="card p-3 border-0 shadow-sm h-100 bg-white rounded-3 hover-lift">
+        <div class="d-flex justify-content-between align-items-center">
+          <div>
+            <div class="text-muted small text-uppercase fw-semibold">Add Product</div>
+            <div class="fs-6 fw-bold text-dark mt-1">Direct Upload</div>
+          </div>
+          <div class="fs-2 text-maroon opacity-75"><i class="bi bi-plus-circle-fill"></i></div>
+        </div>
+        <div class="mt-2 text-maroon small fw-semibold"><i class="bi bi-box-seam me-1"></i>New Catalog Item &rarr;</div>
+      </div>
+    </a>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <div class="card p-3 border-0 shadow-sm h-100 bg-white rounded-3">
+      <div class="d-flex justify-content-between align-items-center">
+        <div>
+          <div class="text-muted small text-uppercase fw-semibold">Total Orders</div>
+          <div class="fs-4 fw-bold text-dark">{{ orders|length }}</div>
+        </div>
+        <div class="fs-2 text-primary opacity-75"><i class="bi bi-cart-check-fill"></i></div>
+      </div>
+      <div class="mt-2 text-muted small"><i class="bi bi-receipt me-1"></i>Live Order Log</div>
+    </div>
+  </div>
+</div>
+
+<h4 class="text-maroon mb-3"><i class="bi bi-receipt-cutoff me-2"></i>Orders Management</h4>
+
 
 <div class="card premium-card p-3">
   {% if orders %}

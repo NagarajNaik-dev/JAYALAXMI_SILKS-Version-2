@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+  <div>
+    <h2 class="text-maroon mb-1"><i class="bi bi-box-seam-fill me-2"></i>Orders Fulfillment &amp; Management</h2>
+    <p class="text-muted mb-0">Track customer purchases, inspect order contents, and keep shipment status up to date.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{{ url_for('staff_dashboard') }}" class="btn btn-outline-maroon btn-sm">
+      <i class="bi bi-arrow-left me-1"></i>Staff Dashboard
+    </a>
+    <a href="{{ url_for('staff_add_product') }}" class="btn btn-gold btn-sm">
+      <i class="bi bi-plus-circle me-1"></i>Add Product
+    </a>
+  </div>
+</div>
+
+<!-- Filters Bar -->
+<div class="card p-3 border-0 shadow-sm bg-white mb-4 rounded-3">
+  <div class="row g-2 align-items-center">
+    <div class="col-md-6">
+      <div class="input-group input-group-sm">
+        <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+        <input type="text" id="orderSearch" class="form-control" placeholder="Search orders by customer name, email, or order ID..." onkeyup="filterOrders()">
+      </div>
+    </div>
+    <div class="col-md-6 d-flex justify-content-md-end gap-1 flex-wrap">
+      <button class="btn btn-sm btn-outline-secondary active filter-btn" onclick="filterByStatus('all', this)">All</button>
+      <button class="btn btn-sm btn-outline-warning text-dark filter-btn" onclick="filterByStatus('Pending', this)">Pending</button>
+      <button class="btn btn-sm btn-outline-info text-dark filter-btn" onclick="filterByStatus('Processing', this)">Processing</button>
+      <button class="btn btn-sm btn-outline-primary filter-btn" onclick="filterByStatus('Shipped', this)">Shipped</button>
+      <button class="btn btn-sm btn-outline-success filter-btn" onclick="filterByStatus('Delivered', this)">Delivered</button>
+      <button class="btn btn-sm btn-outline-danger filter-btn" onclick="filterByStatus('Cancelled', this)">Cancelled</button>
+    </div>
+  </div>
+</div>
+
+<div class="card premium-card p-3">
+  {% if orders %}
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" id="ordersTable">
+      <thead class="table-maroon">
+        <tr>
+          <th>Order #</th>
+          <th>Customer</th>
+          <th>Date</th>
+          <th>Total</th>
+          <th>Status</th>
+          <th>Update Status</th>
+          <th class="text-end">Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for order in orders %}
+        <tr id="order-{{ order.id }}" data-status="{{ order.status }}">
+          <td><strong>#{{ order.id }}</strong></td>
+          <td>
+            <div class="fw-semibold">{{ order.customer_name }}</div>
+            <small class="text-muted d-block">{{ order.customer_email }}</small>
+            {% if order.customer_phone %}
+              <small class="text-muted"><i class="bi bi-telephone me-1"></i>{{ order.customer_phone }}</small>
+            {% endif %}
+          </td>
+          <td>{{ order.created_at.strftime('%Y-%m-%d %H:%M') if order.created_at else '—' }}</td>
+          <td><strong>₹{{ order.total_amount }}</strong></td>
+          <td>
+            {% if order.status == 'Pending' %}
+              <span class="badge bg-warning text-dark status-badge">{{ order.status }}</span>
+            {% elif order.status == 'Processing' %}
+              <span class="badge bg-info text-dark status-badge">{{ order.status }}</span>
+            {% elif order.status == 'Shipped' %}
+              <span class="badge bg-primary status-badge">{{ order.status }}</span>
+            {% elif order.status == 'Delivered' %}
+              <span class="badge bg-success status-badge">{{ order.status }}</span>
+            {% elif order.status == 'Cancelled' %}
+              <span class="badge bg-danger status-badge">{{ order.status }}</span>
+            {% else %}
+              <span class="badge bg-secondary status-badge">{{ order.status }}</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="post" action="{{ url_for('staff_update_order_status', order_id=order.id) }}" class="d-flex align-items-center gap-2">
+              <select name="status" class="form-select form-select-sm" style="width: auto; min-width: 125px;">
+                <option value="Pending" {% if order.status == 'Pending' %}selected{% endif %}>Pending</option>
+                <option value="Processing" {% if order.status == 'Processing' %}selected{% endif %}>Processing</option>
+                <option value="Shipped" {% if order.status == 'Shipped' %}selected{% endif %}>Shipped</option>
+                <option value="Delivered" {% if order.status == 'Delivered' %}selected{% endif %}>Delivered</option>
+                <option value="Cancelled" {% if order.status == 'Cancelled' %}selected{% endif %}>Cancelled</option>
+              </select>
+              <button type="submit" class="btn btn-sm btn-outline-maroon">Update</button>
+            </form>
+          </td>
+          <td class="text-end">
+            <button type="button" class="btn btn-sm btn-gold" data-bs-toggle="modal" data-bs-target="#orderModal{{ order.id }}">
+              <i class="bi bi-eye me-1"></i>View
+            </button>
+          </td>
+        </tr>
+
+        <!-- Order Inspector Modal -->
+        <div class="modal fade" id="orderModal{{ order.id }}" tabindex="-1" aria-labelledby="orderModalLabel{{ order.id }}" aria-hidden="true">
+          <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+              <div class="modal-header bg-maroon text-white">
+                <h5 class="modal-title" id="orderModalLabel{{ order.id }}">
+                  <i class="bi bi-receipt me-2"></i>Order #{{ order.id }} Details
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body p-4">
+                <div class="row g-3 mb-4">
+                  <div class="col-sm-6">
+                    <div class="p-3 bg-light rounded-3 h-100">
+                      <h6 class="text-maroon fw-bold mb-2"><i class="bi bi-person-fill me-1"></i>Customer Information</h6>
+                      <div><strong>{{ order.customer_name }}</strong></div>
+                      <div class="small text-muted">{{ order.customer_email }}</div>
+                      {% if order.customer_phone %}
+                        <div class="small text-muted"><i class="bi bi-telephone-fill me-1"></i>{{ order.customer_phone }}</div>
+                      {% endif %}
+                    </div>
+                  </div>
+                  <div class="col-sm-6">
+                    <div class="p-3 bg-light rounded-3 h-100">
+                      <h6 class="text-maroon fw-bold mb-2"><i class="bi bi-geo-alt-fill me-1"></i>Shipping Address</h6>
+                      <div class="small">{{ order.shipping_address | replace('\n', '<br>') | safe }}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <h6 class="text-maroon fw-bold mb-2"><i class="bi bi-cart-fill me-1"></i>Items Summary</h6>
+                <div class="table-responsive mb-4">
+                  <table class="table table-bordered align-middle">
+                    <thead class="table-light">
+                      <tr>
+                        <th>Item Name</th>
+                        <th>Price</th>
+                        <th>Qty</th>
+                        <th>Size</th>
+                        <th class="text-end">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for item in order.items %}
+                      <tr>
+                        <td>{{ item.name }}</td>
+                        <td>₹{{ item.price }}</td>
+                        <td>{{ item.qty }}</td>
+                        <td>{{ item.size if item.size else 'N/A' }}</td>
+                        <td class="text-end">₹{{ item.price * item.qty }}</td>
+                      </tr>
+                      {% endfor %}
+                    </tbody>
+                    <tfoot>
+                      <tr class="table-light">
+                        <td colspan="4" class="text-end fw-bold">Order Total:</td>
+                        <td class="text-end fw-bold text-maroon fs-6">₹{{ order.total_amount }}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                <h6 class="text-maroon fw-bold mb-2"><i class="bi bi-clock-history me-1"></i>Status History Timeline</h6>
+                <ul class="list-group list-group-flush border rounded-3">
+                  {% for event in order.status_history %}
+                  <li class="list-group-item d-flex justify-content-between align-items-center bg-light">
+                    <div>
+                      <strong>{{ event.status }}</strong>
+                      {% if event.updated_by %}
+                        <small class="text-muted d-block">Updated by: {{ event.updated_by }}</small>
+                      {% endif %}
+                    </div>
+                    <small class="text-muted">{{ event.timestamp }}</small>
+                  </li>
+                  {% endfor %}
+                </ul>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-center py-5">
+    <h4 class="text-muted">No orders found in the system.</h4>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+let currentStatusFilter = 'all';
+
+function filterByStatus(status, btn) {
+  currentStatusFilter = status;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyFilters();
+}
+
+function filterOrders() {
+  applyFilters();
+}
+
+function applyFilters() {
+  const query = document.getElementById("orderSearch").value.toLowerCase();
+  const table = document.getElementById("ordersTable");
+  if (!table) return;
+  const rows = table.getElementsByTagName("tbody")[0].getElementsByTagName("tr");
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowStatus = row.getAttribute("data-status");
+    const rowText = (row.textContent || row.innerText).toLowerCase();
+
+    const matchesStatus = (currentStatusFilter === 'all' || rowStatus === currentStatusFilter);
+    const matchesQuery = (!query || rowText.indexOf(query) > -1);
+
+    if (matchesStatus && matchesQuery) {
+      row.style.display = "";
+    } else {
+      row.style.display = "none";
+    }
+  }
+}
+</script>
+{% endblock %}

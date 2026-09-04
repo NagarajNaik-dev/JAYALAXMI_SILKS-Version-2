@@ -40,11 +40,6 @@
 </head>
 <body>
 
-<!-- Silk Fabric Loader -->
-<div id="silk-loader" class="silk-loader">
-  <div class="silk-fabric"></div>
-</div>
-
 <!-- Navigation bar -->
 <nav class="navbar navbar-expand-lg navbar-maroon">
   <div class="container">
@@ -91,19 +86,22 @@
                 Welcome, {{ session.get('user_name') }}
               </li>
               <li><hr class="dropdown-divider"></li>
-              <li><a class="dropdown-item" href="{{ url_for('my_orders') }}">My Orders</a></li>
+              <li><a class="dropdown-item" href="{{ url_for('my_orders') }}"><i class="bi bi-bag-check me-2"></i>My Orders</a></li>
+              {% if user_role in ['staff', 'admin'] %}
+              <li><a class="dropdown-item" href="{{ url_for('staff_dashboard') }}"><i class="bi bi-briefcase me-2"></i>Staff Dashboard</a></li>
+              {% endif %}
               {% if user_role == 'admin' %}
-              <li><a class="dropdown-item" href="{{ url_for('admin_dashboard') }}"><i class="bi bi-speedometer2 me-1"></i>Admin Dashboard</a></li>
+              <li><a class="dropdown-item" href="{{ url_for('admin_dashboard') }}"><i class="bi bi-shield-lock me-2"></i>Admin Dashboard</a></li>
               {% endif %}
               <li><hr class="dropdown-divider"></li>
-              <li><a class="dropdown-item" href="{{ url_for('logout') }}">Logout</a></li>
+              <li><a class="dropdown-item" href="{{ url_for('logout') }}"><i class="bi bi-box-arrow-right me-2"></i>Logout</a></li>
             </ul>
           </li>
         {% else %}
-          <!-- Google Sign-in link if user is not logged in -->
+          <!-- Sign-in link if user is not logged in -->
           <li class="nav-item">
-            <a class="nav-link text-nowrap d-flex align-items-center" href="{{ url_for('auth_google') }}">
-              <i class="bi bi-google me-1 text-gold"></i> Sign in with Google
+            <a class="nav-link text-nowrap" href="{{ url_for('auth_google') }}">
+              <i class="bi bi-google me-1"></i>Sign In
             </a>
           </li>
         {% endif %}
@@ -151,18 +149,6 @@
     t.src="https://web-chat.global.assistant.watson.appdomain.cloud/versions/" + (window.watsonAssistantChatOptions.clientVersion || 'latest') + "/WatsonAssistantChatEntry.js";
     document.head.appendChild(t);
   });
-
-  // Hide loader after 1.8s
-  window.addEventListener('load', function() {
-    setTimeout(function() {
-      const loader = document.getElementById('silk-loader');
-      if (loader) {
-        loader.style.opacity = '0';
-        setTimeout(() => loader.style.display = 'none', 500);
-      }
-    }, 1800);
-  });
-
 </script>
 </body>
 </html>

@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+  <div>
+    <h2 class="text-maroon mb-1"><i class="bi bi-people-fill me-2"></i>User & Role Management</h2>
+    <p class="text-muted mb-0">Manage registered user accounts, assign staff permissions, and review account privileges.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline-maroon btn-sm">
+      <i class="bi bi-arrow-left me-1"></i>Admin Dashboard
+    </a>
+    <a href="{{ url_for('admin_approvals') }}" class="btn btn-gold btn-sm">
+      <i class="bi bi-clock-history me-1"></i>Product Approvals
+    </a>
+  </div>
+</div>
+
+<!-- Summary Badges Card -->
+{% set total_users = users|length %}
+{% set staff_count = users|selectattr('role', 'equalto', 'staff')|list|length %}
+{% set admin_count = users|selectattr('role', 'equalto', 'admin')|list|length %}
+{% set customer_count = users|selectattr('role', 'equalto', 'customer')|list|length %}
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card p-3 border-0 shadow-sm text-center bg-white rounded-3">
+      <div class="text-muted small text-uppercase fw-semibold">Total Accounts</div>
+      <div class="fs-3 fw-bold text-maroon">{{ total_users }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card p-3 border-0 shadow-sm text-center bg-white rounded-3">
+      <div class="text-muted small text-uppercase fw-semibold">Customers</div>
+      <div class="fs-3 fw-bold text-primary">{{ customer_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card p-3 border-0 shadow-sm text-center bg-white rounded-3">
+      <div class="text-muted small text-uppercase fw-semibold">Staff Members</div>
+      <div class="fs-3 fw-bold text-success">{{ staff_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card p-3 border-0 shadow-sm text-center bg-white rounded-3">
+      <div class="text-muted small text-uppercase fw-semibold">Admins</div>
+      <div class="fs-3 fw-bold text-warning">{{ admin_count }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Users Table Card -->
+<div class="card premium-card p-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h4 class="mb-0 text-maroon">Registered Accounts</h4>
+    <div style="max-width: 280px; width: 100%;">
+      <input type="text" id="userSearch" class="form-control form-control-sm" placeholder="Search by name or email..." onkeyup="filterUsers()">
+    </div>
+  </div>
+
+  {% if users %}
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" id="usersTable">
+      <thead class="table-maroon">
+        <tr>
+          <th>User</th>
+          <th>Google Email</th>
+          <th>Current Role</th>
+          <th>Registered Date</th>
+          <th class="text-end">Role Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for user in users %}
+        <tr>
+          <td>
+            <div class="d-flex align-items-center">
+              <div class="rounded-circle bg-light d-flex align-items-center justify-content-center me-2 text-maroon fw-bold" style="width: 38px; height: 38px; font-size: 0.95rem; border: 1px solid var(--maroon);">
+                {{ user.name[:1] | upper if user.name else 'U' }}
+              </div>
+              <div>
+                <strong class="d-block">{{ user.name }}</strong>
+                <small class="text-muted">User ID: #{{ user.id }}</small>
+              </div>
+            </div>
+          </td>
+          <td>
+            <div class="d-flex align-items-center">
+              <i class="bi bi-google text-muted me-2"></i>
+              <span>{{ user.email }}</span>
+            </div>
+          </td>
+          <td>
+            {% if user.role == 'admin' %}
+              <span class="badge bg-warning text-dark px-2 py-1"><i class="bi bi-shield-lock-fill me-1"></i>Admin</span>
+            {% elif user.role == 'staff' %}
+              <span class="badge bg-success px-2 py-1"><i class="bi bi-person-badge-fill me-1"></i>Staff</span>
+            {% else %}
+              <span class="badge bg-secondary px-2 py-1"><i class="bi bi-person me-1"></i>Customer</span>
+            {% endif %}
+          </td>
+          <td>
+            {{ user.created_at.strftime('%b %d, %Y %H:%M') if user.created_at else '—' }}
+          </td>
+          <td class="text-end">
+            {% if user.role == 'admin' %}
+              <span class="badge bg-light text-muted border py-2 px-3">
+                <i class="bi bi-lock-fill me-1"></i>Role Protected
+              </span>
+            {% elif user.role == 'staff' %}
+              <form method="post" action="{{ url_for('admin_remove_staff', user_id=user.id) }}" class="d-inline" onsubmit="return confirm('Revoke Staff privileges for {{ user.name }}?');">
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                  <i class="bi bi-person-dash me-1"></i>Remove Staff
+                </button>
+              </form>
+            {% else %}
+              <form method="post" action="{{ url_for('admin_make_staff', user_id=user.id) }}" class="d-inline" onsubmit="return confirm('Promote {{ user.name }} to Staff member?');">
+                <button type="submit" class="btn btn-sm btn-maroon">
+                  <i class="bi bi-person-plus me-1"></i>Make Staff
+                </button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-center py-5">
+    <h5 class="text-muted">No registered users found.</h5>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+function filterUsers() {
+  const input = document.getElementById("userSearch");
+  const filter = input.value.toLowerCase();
+  const table = document.getElementById("usersTable");
+  const tr = table.getElementsByTagName("tr");
+
+  for (let i = 1; i < tr.length; i++) {
+    const text = tr[i].textContent || tr[i].innerText;
+    if (text.toLowerCase().indexOf(filter) > -1) {
+      tr[i].style.display = "";
+    } else {
+      tr[i].style.display = "none";
+    }
+  }
+}
+</script>
+{% endblock %}

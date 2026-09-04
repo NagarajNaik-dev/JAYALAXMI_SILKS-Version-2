@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+  <div>
+    <h2 class="text-maroon mb-1"><i class="bi bi-briefcase-fill me-2"></i>Staff Dashboard</h2>
+    <p class="text-muted mb-0">Welcome back, <strong>{{ session.get('user_name') }}</strong>. Manage store catalog, inventory additions, and customer order processing.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{{ url_for('staff_add_product') }}" class="btn btn-gold btn-sm">
+      <i class="bi bi-plus-circle-fill me-1"></i>Add Product Directly
+    </a>
+    <a href="{{ url_for('staff_orders') }}" class="btn btn-maroon btn-sm">
+      <i class="bi bi-box-seam me-1"></i>Manage Orders
+    </a>
+  </div>
+</div>
+
+<!-- Metrics Row -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card p-3 border-0 shadow-sm text-center bg-white rounded-3">
+      <div class="text-muted small text-uppercase fw-semibold">Live Products</div>
+      <div class="fs-3 fw-bold text-maroon">{{ products_count }}</div>
+      <div class="small text-muted mt-1"><i class="bi bi-tag-fill me-1"></i>In Store Catalog</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card p-3 border-0 shadow-sm text-center bg-white rounded-3">
+      <div class="text-muted small text-uppercase fw-semibold">Total Orders</div>
+      <div class="fs-3 fw-bold text-dark">{{ orders_count }}</div>
+      <div class="small text-muted mt-1"><i class="bi bi-cart-check me-1"></i>Placed to Date</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card p-3 border-0 shadow-sm text-center bg-white rounded-3">
+      <div class="text-muted small text-uppercase fw-semibold">Pending Fulfillment</div>
+      <div class="fs-3 fw-bold text-warning">{{ pending_orders_count }}</div>
+      <div class="small text-muted mt-1"><i class="bi bi-hourglass-top me-1"></i>Needs Processing</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card p-3 border-0 shadow-sm text-center bg-white rounded-3">
+      <div class="text-muted small text-uppercase fw-semibold">Pending Proposals</div>
+      <div class="fs-3 fw-bold text-primary">{{ pending_proposals_count }}</div>
+      <div class="small text-muted mt-1"><i class="bi bi-clock-history me-1"></i>Awaiting Admin</div>
+    </div>
+  </div>
+</div>
+
+<!-- Staff Action Cards -->
+<div class="row g-4 mb-4">
+  <div class="col-md-6 col-lg-4">
+    <div class="card premium-card p-4 h-100 d-flex flex-column justify-content-between">
+      <div>
+        <div class="d-flex align-items-center mb-3">
+          <div class="rounded-circle bg-maroon text-white p-3 me-3 d-flex align-items-center justify-content-center" style="width: 48px; height: 48px;">
+            <i class="bi bi-bag-plus fs-4"></i>
+          </div>
+          <h5 class="mb-0 text-maroon">Add Product Directly</h5>
+        </div>
+        <p class="text-muted small">
+          Add new sarees, menswear, kidswear, or watches directly to the live catalog without requiring admin approval.
+        </p>
+      </div>
+      <a href="{{ url_for('staff_add_product') }}" class="btn btn-gold w-100 mt-3">
+        <i class="bi bi-cloud-arrow-up-fill me-1"></i>Upload Product Now
+      </a>
+    </div>
+  </div>
+
+  <div class="col-md-6 col-lg-4">
+    <div class="card premium-card p-4 h-100 d-flex flex-column justify-content-between">
+      <div>
+        <div class="d-flex align-items-center mb-3">
+          <div class="rounded-circle bg-maroon text-white p-3 me-3 d-flex align-items-center justify-content-center" style="width: 48px; height: 48px;">
+            <i class="bi bi-truck fs-4"></i>
+          </div>
+          <h5 class="mb-0 text-maroon">Order Management</h5>
+        </div>
+        <p class="text-muted small">
+          Review placed customer orders, update shipping and fulfillment status from Pending to Shipped or Delivered.
+        </p>
+      </div>
+      <a href="{{ url_for('staff_orders') }}" class="btn btn-maroon w-100 mt-3">
+        <i class="bi bi-receipt-cutoff me-1"></i>View &amp; Update Orders
+      </a>
+    </div>
+  </div>
+
+  <div class="col-md-6 col-lg-4">
+    <div class="card premium-card p-4 h-100 d-flex flex-column justify-content-between">
+      <div>
+        <div class="d-flex align-items-center mb-3">
+          <div class="rounded-circle bg-light text-maroon p-3 me-3 d-flex align-items-center justify-content-center border" style="width: 48px; height: 48px;">
+            <i class="bi bi-send fs-4"></i>
+          </div>
+          <h5 class="mb-0 text-maroon">Propose for Admin Review</h5>
+        </div>
+        <p class="text-muted small">
+          Want an admin to review a product first? Use the proposal workflow to submit products for admin approval.
+        </p>
+      </div>
+      <a href="{{ url_for('propose_product') }}" class="btn btn-outline-maroon w-100 mt-3">
+        <i class="bi bi-send-check me-1"></i>Submit Product Proposal
+      </a>
+    </div>
+  </div>
+</div>
+
+<!-- Recent Orders Section -->
+<div class="card premium-card p-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0 text-maroon"><i class="bi bi-clock-history me-2"></i>Recent Orders</h4>
+    <a href="{{ url_for('staff_orders') }}" class="btn btn-sm btn-outline-maroon">
+      View All Orders <i class="bi bi-arrow-right ms-1"></i>
+    </a>
+  </div>
+
+  {% if recent_orders %}
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-maroon">
+        <tr>
+          <th>Order #</th>
+          <th>Customer</th>
+          <th>Date</th>
+          <th>Total</th>
+          <th>Status</th>
+          <th class="text-end">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for order in recent_orders %}
+        <tr>
+          <td><strong>#{{ order.id }}</strong></td>
+          <td>
+            <div>{{ order.customer_name }}</div>
+            <small class="text-muted">{{ order.customer_email }}</small>
+          </td>
+          <td>{{ order.created_at.strftime('%Y-%m-%d %H:%M') if order.created_at else '—' }}</td>
+          <td><strong>₹{{ order.total_amount }}</strong></td>
+          <td>
+            {% if order.status == 'Pending' %}
+              <span class="badge bg-warning text-dark">{{ order.status }}</span>
+            {% elif order.status == 'Processing' %}
+              <span class="badge bg-info text-dark">{{ order.status }}</span>
+            {% elif order.status == 'Shipped' %}
+              <span class="badge bg-primary">{{ order.status }}</span>
+            {% elif order.status == 'Delivered' %}
+              <span class="badge bg-success">{{ order.status }}</span>
+            {% elif order.status == 'Cancelled' %}
+              <span class="badge bg-danger">{{ order.status }}</span>
+            {% else %}
+              <span class="badge bg-secondary">{{ order.status }}</span>
+            {% endif %}
+          </td>
+          <td class="text-end">
+            <a href="{{ url_for('staff_orders') }}#order-{{ order.id }}" class="btn btn-sm btn-gold">
+              Manage Status
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-center py-4">
+    <p class="text-muted mb-0">No orders received yet.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

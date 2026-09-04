@@ -47,7 +47,7 @@ Example flow for placing an order:
 ### Backend
 - Flask handles routing, request processing, and page rendering
 - Python is used for business logic, form handling, and database interactions
-- Routes manage pages such as home, products, cart, checkout, login, register, admin dashboard, and approvals
+- Routes manage pages such as home, products, cart, checkout, login, register, admin dashboard, user management, staff dashboard, direct product additions, and approvals
 
 ### Database
 - **Primary (Production):** Supabase-hosted PostgreSQL accessed via Supavisor connection pooling (port 6543)
@@ -57,11 +57,20 @@ Example flow for placing an order:
 - **Migrations:** Flask-Migrate (Alembic) for schema versioning
 - Models define entities: User, Feedback, Order, PendingProduct, Product
 
-### Authentication
-- Google OAuth 2.0 / OpenID Connect via Authlib
-- Passwordless login and unified registration flow
-- Role assignment: matching `ADMIN_EMAIL` receives 'admin', pre-added staff receive 'staff', all others receive 'customer'
-- Legacy accounts and pre-added staff automatically linked by email upon first Google sign-in
+### Authentication & Role-Based Access Control (RBAC)
+- **Google OAuth 2.0 / OpenID Connect:** Authentication is strictly passwordless via Authlib.
+- **Roles:**
+  - `admin`: Full administrative access (User Management, Product Approvals, Global Order Updates, Protected role). Assigned initially via `ADMIN_EMAIL` match.
+  - `staff`: Elevated operational role promoted from registered accounts by Admins. Staff can directly add products to the live catalog (`/staff/add-product`), propose items (`/staff/propose-product`), and manage order fulfillment statuses (`/staff/orders`). Staff cannot delete orders or access admin-only pages.
+  - `customer`: Default role for all newly registered shoppers. Can browse catalog, manage cart, place orders, and track personal purchase history (`/my-orders`).
+- **Real-Time Session Synchronization:** The `@app.before_request` hook syncs `session['user_role']` with the database on every request, ensuring instant role promotion/demotion without re-login.
+- **Route Protection Decorators:**
+  - `@admin_required`: Restricts endpoints strictly to `role == 'admin'` (returns 403 otherwise).
+  - `@staff_required`: Grants access to both `staff` and `admin` (returns 403 otherwise).
+- **User Management (`/admin/users`):**
+  - Admins can promote registered customers to `staff` ("Make Staff") or demote staff to `customer` ("Remove Staff").
+  - Admin accounts are strictly protected from role alterations.
+
 
 ### Environment Variables
 - Database credentials and config are loaded from `.env` via `python-dotenv`

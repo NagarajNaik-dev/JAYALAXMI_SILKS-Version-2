@@ -107,6 +107,20 @@ def inject_cart_count():
     cart = session.get('cart', [])
     return {"cart_count": sum(item['qty'] for item in cart)}
 
+# Synchronize session state with the database on every request
+# This ensures role changes (promotions/demotions) take effect immediately
+@app.before_request
+def sync_user_session():
+    user_id = session.get('user_id')
+    if user_id:
+        user = User.query.get(user_id)
+        if user:
+            session['user_role'] = user.role
+            session['user_name'] = user.name
+        else:
+            session.clear()
+
+
 
 # Routes (pages)
 
@@ -348,10 +362,28 @@ def checkout():
         db.session.commit()
         
         session['cart'] = []
-        flash("Order placed successfully!", "success")
-        return redirect(url_for('my_orders'))
+        session['order_success_id'] = order.id
+        return redirect(url_for('order_success'))
         
     return render_template("checkout.html", final_total=final_total)
+
+# Order success confirmation page (shows once per order)
+@app.route('/order-success')
+def order_success():
+    if 'user_id' not in session:
+        flash("Please log in to view your order confirmation.", "warning")
+        return redirect(url_for('login'))
+        
+    order_id = session.pop('order_success_id', None)
+    if not order_id:
+        # If user refreshes or visits directly, redirect to normal past orders
+        return redirect(url_for('my_orders'))
+        
+    order = Order.query.filter_by(id=order_id, user_id=session['user_id']).first()
+    if not order:
+        return redirect(url_for('my_orders'))
+        
+    return render_template("order_success.html", order=order)
 
 # Offline store info page.
 @app.route('/offline-store')
@@ -480,50 +512,184 @@ def cancel_order(order_id):
         flash("Order cannot be cancelled at this stage.", "danger")
     return redirect(url_for('my_orders'))
 
+# --- ADMIN DASHBOARD & ORDER MANAGEMENT ---
+
 @app.route('/admin/dashboard')
-@staff_required
+@admin_required
 def admin_dashboard():
     orders = Order.query.order_by(Order.id.desc()).all()
-    return render_template("admin_dashboard.html", orders=orders)
+    user_count = User.query.count()
+    staff_count = User.query.filter_by(role='staff').count()
+    pending_approvals_count = PendingProduct.query.filter_by(status='pending').count()
+    return render_template(
+        "admin_dashboard.html",
+        orders=orders,
+        user_count=user_count,
+        staff_count=staff_count,
+        pending_approvals_count=pending_approvals_count
+    )
 
 @app.route('/admin/order/<int:order_id>/status', methods=['POST'])
-@staff_required
+@admin_required
 def update_order_status(order_id):
     order = Order.query.get_or_404(order_id)
     new_status = request.form.get('status')
-    if new_status in ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']:
+    valid_statuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
+    if new_status in valid_statuses:
         order.status = new_status
-        history = list(order.status_history)
-        history.append({'status': new_status, 'timestamp': datetime.datetime.utcnow().isoformat()})
+        history = list(order.status_history or [])
+        history.append({
+            'status': new_status,
+            'timestamp': datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC'),
+            'updated_by': 'Admin'
+        })
         order.status_history = history
         db.session.commit()
         flash(f"Order #{order.id} status updated to {new_status}.", "success")
+    else:
+        flash("Invalid status update.", "danger")
     return redirect(url_for('admin_dashboard'))
 
-# --- NEW STAFF & APPROVAL ROUTES ---
+# --- ADMIN USER MANAGEMENT ---
+
+@app.route('/admin/users')
+@admin_required
+def admin_users():
+    users = User.query.order_by(User.id.asc()).all()
+    return render_template('admin_users.html', users=users)
+
+@app.route('/admin/users/<int:user_id>/make-staff', methods=['POST'])
+@admin_required
+def admin_make_staff(user_id):
+    user = User.query.get_or_404(user_id)
+    if user.role == 'admin':
+        flash("Admin user roles cannot be modified.", "danger")
+        return redirect(url_for('admin_users'))
+    
+    user.role = 'staff'
+    db.session.commit()
+    flash(f"User '{user.name}' ({user.email}) has been promoted to Staff.", "success")
+    return redirect(url_for('admin_users'))
+
+@app.route('/admin/users/<int:user_id>/remove-staff', methods=['POST'])
+@admin_required
+def admin_remove_staff(user_id):
+    user = User.query.get_or_404(user_id)
+    if user.role == 'admin':
+        flash("Admin user roles cannot be modified.", "danger")
+        return redirect(url_for('admin_users'))
+    
+    user.role = 'customer'
+    db.session.commit()
+    flash(f"Staff privileges removed for '{user.name}' ({user.email}).", "info")
+    return redirect(url_for('admin_users'))
 
 @app.route('/admin/staff')
 @admin_required
 def admin_staff():
-    staff_members = User.query.filter_by(role='staff').all()
-    return render_template('admin_staff.html', staff=staff_members)
+    # Legacy route redirect to unified User Management
+    return redirect(url_for('admin_users'))
 
-@app.route('/admin/staff/add', methods=['POST'])
-@admin_required
-def admin_add_staff():
-    name = request.form.get('name', '').strip()
-    email = request.form.get('email', '').strip().lower()
-    if not name or not email:
-        flash("Name and email are required.", "warning")
-        return redirect(url_for('admin_staff'))
-    if User.query.filter_by(email=email).first():
-        flash("An account with this email already exists.", "danger")
-    else:
-        new_staff = User(name=name, email=email, role='staff')
-        db.session.add(new_staff)
+# --- STAFF DASHBOARD & DIRECT PRODUCT MANAGEMENT ---
+
+@app.route('/staff/dashboard')
+@staff_required
+def staff_dashboard():
+    orders_count = Order.query.count()
+    pending_orders_count = Order.query.filter_by(status='Pending').count()
+    products_count = Product.query.count()
+    pending_proposals_count = PendingProduct.query.filter_by(status='pending').count()
+    recent_orders = Order.query.order_by(Order.id.desc()).limit(10).all()
+    return render_template(
+        'staff_dashboard.html',
+        orders_count=orders_count,
+        pending_orders_count=pending_orders_count,
+        products_count=products_count,
+        pending_proposals_count=pending_proposals_count,
+        recent_orders=recent_orders
+    )
+
+@app.route('/staff/add-product', methods=['GET', 'POST'])
+@staff_required
+def staff_add_product():
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        category = request.form.get('category', '').strip()
+        brand = request.form.get('brand', '').strip()
+        price_str = request.form.get('price', '').strip()
+        image = request.files.get('image')
+
+        if not name or not category or not brand or not price_str:
+            flash("All product fields are required.", "warning")
+            return redirect(url_for('staff_add_product'))
+
+        try:
+            price = float(price_str)
+            if price <= 0:
+                raise ValueError()
+        except ValueError:
+            flash("Please provide a valid positive price.", "warning")
+            return redirect(url_for('staff_add_product'))
+
+        if not image or not image.filename:
+            flash("A product image is required.", "warning")
+            return redirect(url_for('staff_add_product'))
+
+        raw_filename = secure_filename(image.filename)
+        timestamp = datetime.datetime.utcnow().strftime('%Y%m%d%H%M%S')
+        filename = f"{timestamp}_{raw_filename}"
+        image_dest = os.path.join(app.static_folder, 'images', filename)
+        image.save(image_dest)
+
+        # Directly insert into Product catalog (immediately live)
+        new_product = Product(
+            name=name,
+            category=category,
+            brand=brand,
+            price=price,
+            img=filename
+        )
+        db.session.add(new_product)
         db.session.commit()
-        flash(f"Staff member '{name}' ({email}) added successfully. They can now sign in using their Google account.", "success")
-    return redirect(url_for('admin_staff'))
+
+        flash(f"Product '{new_product.name}' was added directly to the catalog and is now live!", "success")
+        return redirect(url_for('staff_add_product'))
+
+    # Distinct brands for autocomplete/suggestions
+    existing_brands = [b[0] for b in db.session.query(Product.brand).distinct().order_by(Product.brand).all()]
+    return render_template('staff_add_product.html', existing_brands=existing_brands)
+
+# --- STAFF ORDER MANAGEMENT ---
+
+@app.route('/staff/orders')
+@staff_required
+def staff_orders():
+    orders = Order.query.order_by(Order.id.desc()).all()
+    return render_template('staff_orders.html', orders=orders)
+
+@app.route('/staff/order/<int:order_id>/status', methods=['POST'])
+@staff_required
+def staff_update_order_status(order_id):
+    order = Order.query.get_or_404(order_id)
+    new_status = request.form.get('status')
+    valid_statuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
+    if new_status in valid_statuses:
+        order.status = new_status
+        history = list(order.status_history or [])
+        updater = session.get('user_name', 'Staff')
+        history.append({
+            'status': new_status,
+            'timestamp': datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC'),
+            'updated_by': updater
+        })
+        order.status_history = history
+        db.session.commit()
+        flash(f"Order #{order.id} status updated to {new_status}.", "success")
+    else:
+        flash("Invalid order status selected.", "danger")
+    return redirect(request.referrer or url_for('staff_orders'))
+
+# --- PROPOSAL WORKFLOW (PRESERVED) ---
 
 @app.route('/staff/propose-product', methods=['GET', 'POST'])
 @staff_required
@@ -536,7 +702,9 @@ def propose_product():
         image = request.files.get('image')
         
         if image and image.filename:
-            filename = secure_filename(image.filename)
+            raw_filename = secure_filename(image.filename)
+            timestamp = datetime.datetime.utcnow().strftime('%Y%m%d%H%M%S')
+            filename = f"prop_{timestamp}_{raw_filename}"
             image.save(os.path.join(app.static_folder, 'images', filename))
             
             proposal = PendingProduct(

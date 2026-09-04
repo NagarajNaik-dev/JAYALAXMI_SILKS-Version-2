@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row justify-content-center my-4">
+  <div class="col-lg-8 col-xl-7">
+    <div class="card premium-card p-4 p-md-5 bg-white shadow-sm text-center">
+      
+      <!-- Celebratory Icon -->
+      <div class="mb-3">
+        <span class="d-inline-flex align-items-center justify-content-center rounded-circle" style="width: 80px; height: 80px; background-color: rgba(40, 167, 69, 0.12);">
+          <i class="bi bi-check2-circle text-success" style="font-size: 3.2rem;"></i>
+        </span>
+      </div>
+
+      <!-- Congratulatory Title -->
+      <h2 class="text-maroon fw-bold mb-2">Congratulations!</h2>
+      <p class="lead text-dark mb-4">Your order has been placed successfully.</p>
+
+      <!-- Order Details Summary Card -->
+      <div class="p-3 p-md-4 bg-light rounded-3 text-start mb-4 border">
+        <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3 flex-wrap gap-2">
+          <div>
+            <span class="text-muted small text-uppercase fw-semibold d-block">Order Reference</span>
+            <span class="fs-5 fw-bold text-maroon">#{{ order.id }}</span>
+          </div>
+          <div class="text-end">
+            <span class="text-muted small text-uppercase fw-semibold d-block">Date &amp; Time</span>
+            <span class="small fw-semibold">{{ order.created_at.strftime('%b %d, %Y, %I:%M %p') if order.created_at else 'Just now' }}</span>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-sm-6">
+            <div class="small text-muted text-uppercase fw-semibold">Customer Details</div>
+            <div class="fw-semibold">{{ order.customer_name }}</div>
+            <div class="small text-muted">{{ order.customer_email }}</div>
+            {% if order.customer_phone %}
+            <div class="small text-muted"><i class="bi bi-telephone me-1"></i>{{ order.customer_phone }}</div>
+            {% endif %}
+          </div>
+          <div class="col-sm-6">
+            <div class="small text-muted text-uppercase fw-semibold">Delivery Address</div>
+            <div class="small">{{ order.shipping_address | replace('\n', '<br>') | safe }}</div>
+          </div>
+        </div>
+
+        <!-- Ordered Items Summary -->
+        <div class="small text-muted text-uppercase fw-semibold mb-2">Purchased Items</div>
+        <div class="table-responsive">
+          <table class="table table-sm table-borderless align-middle mb-0">
+            <tbody>
+              {% for item in order.items %}
+              <tr class="border-bottom">
+                <td class="py-2">
+                  <span class="fw-semibold">{{ item.name }}</span>
+                  {% if item.size %}
+                  <span class="badge bg-secondary ms-1">Size: {{ item.size }}</span>
+                  {% endif %}
+                  <div class="text-muted small">Qty: {{ item.qty }} &times; ₹{{ item.price }}</div>
+                </td>
+                <td class="text-end py-2 fw-semibold">
+                  ₹{{ item.price * item.qty }}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td class="pt-3 fw-bold text-dark fs-6">Grand Total:</td>
+                <td class="pt-3 text-end fw-bold text-maroon fs-5">₹{{ order.total_amount }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="d-flex flex-column flex-sm-row justify-content-center gap-3">
+        <a href="{{ url_for('my_orders') }}" class="btn btn-outline-maroon btn-lg px-4">
+          <i class="bi bi-bag-check me-2"></i>View My Orders
+        </a>
+        <a href="{{ url_for('home') }}" class="btn btn-gold btn-lg px-4 fw-semibold">
+          <i class="bi bi-shop me-2"></i>Continue Shopping
+        </a>
+      </div>
+
+    </div>
+  </div>
+</div>
+{% endblock %}
