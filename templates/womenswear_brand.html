@@ -19,7 +19,7 @@
         <!-- Product name -->
         <h5 class="card-title">{{ p.name }}</h5>
         <!-- Product price -->
-        <p class="card-text fw-bold">₹{{ p.price }}</p>
+        <p class="card-text fw-bold text-maroon">{{ p.price|currency }}</p>
         <!-- Category info -->
         <p class="card-text"><small class="text-muted">Category: {{ brand }}</small></p>
         

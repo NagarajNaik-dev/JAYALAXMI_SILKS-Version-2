@@ -107,6 +107,33 @@ def inject_cart_count():
     cart = session.get('cart', [])
     return {"cart_count": sum(item['qty'] for item in cart)}
 
+# Jinja template filters for clean, professional currency formatting
+@app.template_filter('currency')
+def currency_filter(value):
+    if value is None or value == '':
+        return "₹0"
+    try:
+        val = float(value)
+        if val.is_integer():
+            return f"₹{int(val):,}"
+        else:
+            return f"₹{val:,.2f}".rstrip('0').rstrip('.')
+    except (ValueError, TypeError):
+        return f"₹{value}"
+
+@app.template_filter('format_price')
+def format_price_filter(value):
+    if value is None or value == '':
+        return "0"
+    try:
+        val = float(value)
+        if val.is_integer():
+            return f"{int(val):,}"
+        else:
+            return f"{val:,.2f}".rstrip('0').rstrip('.')
+    except (ValueError, TypeError):
+        return str(value)
+
 # Synchronize session state with the database on every request
 # This ensures role changes (promotions/demotions) take effect immediately
 @app.before_request
@@ -124,10 +151,43 @@ def sync_user_session():
 
 # Routes (pages)
 
+def get_featured_products(limit=6):
+    """
+    Select a balanced mix of products across all departments:
+    Womenswear, Menswear, Kidswear / Children Wear, and Watches.
+    Falls back to any available products if a category has insufficient items.
+    """
+    category_conditions = [
+        db.func.lower(Product.category) == 'womenswear',
+        db.func.lower(Product.category) == 'menswear',
+        Product.category.in_(['Kidswear', 'Children Wear']),
+        db.func.lower(Product.category) == 'watches'
+    ]
+    featured = []
+    seen_ids = set()
+
+    for cond in category_conditions:
+        quota = 2 if len(featured) < 4 else 1
+        items = Product.query.filter(cond).order_by(Product.id.asc()).limit(quota).all()
+        for item in items:
+            if item.id not in seen_ids and len(featured) < limit:
+                featured.append(item)
+                seen_ids.add(item.id)
+
+    if len(featured) < limit:
+        remaining_needed = limit - len(featured)
+        fillers = Product.query.filter(~Product.id.in_(seen_ids)).order_by(Product.id.asc()).limit(remaining_needed).all()
+        for f in fillers:
+            featured.append(f)
+            seen_ids.add(f.id)
+
+    return featured
+
 # Home page
 @app.route('/')
 def home():
-    return render_template("home.html")
+    featured_products = get_featured_products(limit=6)
+    return render_template("home.html", featured_products=featured_products)
 
 # --- GOOGLE OAUTH AUTHENTICATION ROUTES ---
 
@@ -749,7 +809,16 @@ def update_approval(pid, action):
 
 # Startup Logic
 with app.app_context():
-    db.create_all()
+    try:
+        db.create_all()
+    except Exception as e:
+        app.logger.warning(
+            f"Warning: db.create_all() encountered an error during startup: {e}. "
+            "If the database is booting or network is resolving, tables will be accessed on first request."
+        )
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    host = os.environ.get("HOST", "0.0.0.0")
+    debug_mode = os.environ.get("FLASK_DEBUG", "false").lower() in ("true", "1")
+    app.run(host=host, port=port, debug=debug_mode)

@@ -30,7 +30,7 @@
               </td>
               <td>
                 <h6 class="mb-1">{{ item.name }}</h6>
-                <small class="text-muted d-block">Price: ₹{{ item.price }}</small>
+                <small class="text-muted d-block">Price: {{ item.price|currency }}</small>
                 <span class="badge bg-secondary">{{ item.category }} &gt; {{ item.brand }}</span>
               </td>
               <td>User #{{ item.proposed_by_id }}</td>

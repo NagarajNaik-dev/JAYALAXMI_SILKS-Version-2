@@ -30,7 +30,7 @@
         {% endif %}
       </td>
       <!-- Product price -->
-      <td>₹{{ item.price }}</td>
+      <td>{{ item.price|currency }}</td>
       
       <!-- Quantity update form -->
       <td style="max-width:120px;">
@@ -41,7 +41,7 @@
       </td>
       
       <!-- Subtotal for this item -->
-      <td>₹{{ item.price * item.qty }}</td>
+      <td>{{ (item.price * item.qty)|currency }}</td>
       
       <!-- Remove item button -->
       <td>
@@ -54,17 +54,17 @@
 
 <!-- Cart summary section -->
 <div class="card premium-card p-3">
-  <p class="mb-1"><strong>Subtotal:</strong> ₹{{ subtotal }}</p>
+  <p class="mb-1"><strong>Subtotal:</strong> {{ subtotal|currency }}</p>
 
   {% if discount > 0 %}
     <p class="mb-1 text-success">
-      🎉 Discount applied: 10% off (₹{{ discount }})
+      🎉 Discount applied: 10% off ({{ discount|currency }})
     </p>
   {% else %}
-    <p class="mb-1"><strong>Discount:</strong> ₹0</p>
+    <p class="mb-1"><strong>Discount:</strong> {{ 0|currency }}</p>
   {% endif %}
 
-  <h4 class="mb-3"><strong>Final Total:</strong> ₹{{ final_total }}</h4>
+  <h4 class="mb-3"><strong>Final Total:</strong> {{ final_total|currency }}</h4>
   
   <!-- Checkout button -->
   <a href="{{ url_for('checkout') }}" class="btn btn-gold">Checkout</a>

@@ -29,14 +29,14 @@
             <h6 class="my-0">{{ item.name }}</h6>
             <small class="text-muted">Qty: {{ item.qty }} {% if item.size %}| Size: {{ item.size }}{% endif %}</small>
           </div>
-          <span class="text-muted">₹{{ item.price * item.qty }}</span>
+          <span class="text-muted">{{ (item.price * item.qty)|currency }}</span>
         </li>
         {% endfor %}
       </ul>
       <hr>
       <div class="d-flex justify-content-between mb-2">
         <span>Total (INR)</span>
-        <strong>₹{{ final_total }}</strong>
+        <strong>{{ final_total|currency }}</strong>
       </div>
     </div>
   </div>

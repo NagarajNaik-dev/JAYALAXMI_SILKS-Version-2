@@ -1,65 +1,217 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- Hero banner section -->
-<div class="hero-banner">
-  <!-- Banner image -->
-  <img src="{{ url_for('static', filename='home_banner.jpg') }}" alt="Shop Banner">
+<!-- 1. Hero banner section with contrast-enhancing gradient overlay -->
+<div class="hero-banner mb-5">
+  <!-- Banner image with optimized framing for Jayalaxmi Silks signage -->
+  <img src="{{ url_for('static', filename='home_banner.jpg') }}" alt="Jayalaxmi Silks Grand Storefront, Bannanje, Udupi">
   
-  <!-- Overlay text and button on banner -->
+  <!-- Dark gradient overlay layer ensuring high contrast at all screen widths -->
   <div class="hero-overlay">
-    <h1 class="display-5 text-white">Elegance in Every Thread</h1>
-    <p class="lead text-white">Discover premium silks for men, women, and children.</p>
+    <h1 class="display-4 fw-bold text-white mb-2">Elegance in Every Thread</h1>
+    <p class="lead mb-4" style="max-width: 620px; color: rgba(255,255,255,0.95) !important;">
+      Discover premium silks, traditional wedding attire, and timeless collections crafted for every celebration.
+    </p>
     <!-- Call-to-action button -->
-    <a href="{{ url_for('womenswear') }}" class="btn btn-gold btn-lg mt-2">Shop Now</a>
+    <a href="#categories" class="btn btn-gold btn-lg px-4 py-2 fw-semibold shadow">
+      Shop Collections <i class="bi bi-arrow-down-short ms-1"></i>
+    </a>
   </div>
 </div>
 
-<!-- Category cards section -->
-<div class="row mt-5">
-  <!-- Menswear card -->
-  <div class="col-md-3">
-    <div class="card premium-card">
-      <div class="card-body">
-        <h5 class="card-title">Menswear👨</h5>
-        <p class="card-text">Premium Shirts, Dhothis and more.</p>
-        <a href="{{ url_for('menswear') }}" class="btn btn-maroon">Explore</a>
-      </div>
+<!-- 2. Featured Products Section (Balanced curation across departments) -->
+{% if featured_products %}
+<section class="featured-section mb-5" id="featured-picks">
+  <div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+    <div>
+      <span class="text-uppercase small fw-bold text-maroon" style="letter-spacing: 1px;">Curated For You</span>
+      <h2 class="text-maroon fw-bold mb-0">Featured Picks</h2>
     </div>
+    <!-- 7. Sensible destination: scrolls to all department categories below -->
+    <a href="#categories" class="btn btn-sm btn-outline-maroon">
+      View All Collections <i class="bi bi-arrow-down-circle ms-1"></i>
+    </a>
   </div>
 
-  <!-- Womenswear card -->
-  <div class="col-md-3">
-    <div class="card premium-card">
-      <div class="card-body">
-        <h5 class="card-title">Womenswear🚺</h5>
-        <p class="card-text">Sarees, lehengas, and timeless designs.</p>
-        <a href="{{ url_for('womenswear') }}" class="btn btn-maroon">Explore</a>
+  <div class="row g-3 g-md-4">
+    {% for p in featured_products %}
+    <div class="col-6 col-md-4 col-lg-4 col-xl-2">
+      <div class="card category-card h-100 d-flex flex-column">
+        <a href="{{ url_for('product_detail', pid=p.id) }}" class="text-decoration-none text-dark">
+          <div style="height: 180px; overflow: hidden; background-color: #f8f9fa;">
+            <img src="{{ url_for('static', filename='images/' ~ p.img) }}" 
+                 class="w-100 h-100" 
+                 style="object-fit: cover; transition: transform 0.3s ease;"
+                 alt="{{ p.name }}"
+                 onmouseover="this.style.transform='scale(1.06)'"
+                 onmouseout="this.style.transform='scale(1)'">
+          </div>
+        </a>
+        <div class="card-body p-3 d-flex flex-column">
+          <small class="text-muted text-uppercase d-block mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">
+            {{ p.brand }} &bull; {{ p.category }}
+          </small>
+          <!-- 4. Two-line wrap with CSS line-clamp avoiding mid-word truncation -->
+          <h6 class="card-title mb-1 product-name-clamp" title="{{ p.name }}">
+            <a href="{{ url_for('product_detail', pid=p.id) }}" class="text-decoration-none text-dark">
+              {{ p.name }}
+            </a>
+          </h6>
+          <!-- 2. Clean currency formatting without unnecessary decimal -->
+          <p class="card-text fw-bold text-maroon mb-2" style="font-size: 0.95rem;">
+            {{ p.price|currency }}
+          </p>
+          <a href="{{ url_for('product_detail', pid=p.id) }}" class="btn btn-sm btn-outline-maroon w-100 mt-auto">
+            View Details
+          </a>
+        </div>
       </div>
     </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<!-- 3. Category cards section with clean line icons & soft shadow hover effect -->
+<section class="categories-section mb-5" id="categories">
+  <div class="text-center mb-4">
+    <span class="text-uppercase small fw-bold text-maroon" style="letter-spacing: 1px;">Departments</span>
+    <h2 class="text-maroon fw-bold mb-1">Shop by Category</h2>
+    <p class="text-muted small">Explore handpicked attire and accessories for every generation</p>
   </div>
 
-  <!-- Kidswear card -->
-  <div class="col-md-3">
-    <div class="card premium-card">
-      <div class="card-body">
-        <h5 class="card-title">Children Wear🚸</h5>
-        <p class="card-text">Festive outfits for your little stars.</p>
-        <a href="{{ url_for('kidswear') }}" class="btn btn-maroon">Explore</a>
+  <div class="row g-3 g-md-4">
+    <!-- Menswear card -->
+    <div class="col-sm-6 col-lg-3">
+      <div class="card category-card h-100">
+        <div class="card-body p-4 d-flex flex-column">
+          <div class="d-flex align-items-center mb-3">
+            <span class="rounded-circle bg-light d-flex align-items-center justify-content-center me-2" style="width: 40px; height: 40px; border: 1px solid rgba(128,0,0,0.15);">
+              <!-- Shirt/Kurta Line Icon -->
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-maroon">
+                <path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>
+              </svg>
+            </span>
+            <h5 class="card-title mb-0 fs-5">Menswear</h5>
+          </div>
+          <p class="card-text text-muted small flex-grow-1">
+            Premium shirts, dhotis, and royal silk kurtas tailored for festive occasions.
+          </p>
+          <a href="{{ url_for('menswear') }}" class="btn btn-maroon w-100 mt-2">
+            Explore <i class="bi bi-arrow-right ms-1"></i>
+          </a>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- Watches card -->
-  <div class="col-md-3">
-    <div class="card premium-card">
-      <div class="card-body">
-        <h5 class="card-title">Watches⌚</h5>
-        <p class="card-text">Timeless elegance, crafted for every moment.</p>
-        <a href="{{ url_for('watches') }}" class="btn btn-maroon">Explore</a>
+    <!-- Womenswear card: 3. Clean dress/saree-drape silhouette icon -->
+    <div class="col-sm-6 col-lg-3">
+      <div class="card category-card h-100">
+        <div class="card-body p-4 d-flex flex-column">
+          <div class="d-flex align-items-center mb-3">
+            <span class="rounded-circle bg-light d-flex align-items-center justify-content-center me-2" style="width: 40px; height: 40px; border: 1px solid rgba(128,0,0,0.15);">
+              <!-- Clear Dress/Saree-Drape Line Icon -->
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-maroon">
+                <path d="M10 3a2 2 0 0 0 4 0"/>
+                <path d="M8.5 3h7"/>
+                <path d="M8.5 3l1 7h5l1-7"/>
+                <path d="M9.5 10h5"/>
+                <path d="M9.5 10l-3.5 10a1 1 0 0 0 .95 1.3h10.1a1 1 0 0 0 .95-1.3l-3.5-10"/>
+              </svg>
+            </span>
+            <h5 class="card-title mb-0 fs-5">Womenswear</h5>
+          </div>
+          <p class="card-text text-muted small flex-grow-1">
+            Pure Kanchipuram sarees, Banarasi weaves, lehengas, and bridal silk creations.
+          </p>
+          <a href="{{ url_for('womenswear') }}" class="btn btn-maroon w-100 mt-2">
+            Explore <i class="bi bi-arrow-right ms-1"></i>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Kidswear card -->
+    <div class="col-sm-6 col-lg-3">
+      <div class="card category-card h-100">
+        <div class="card-body p-4 d-flex flex-column">
+          <div class="d-flex align-items-center mb-3">
+            <span class="rounded-circle bg-light d-flex align-items-center justify-content-center me-2" style="width: 40px; height: 40px; border: 1px solid rgba(128,0,0,0.15);">
+              <!-- Family/Kid Line Icon -->
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-maroon">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              </svg>
+            </span>
+            <h5 class="card-title mb-0 fs-5">Children Wear</h5>
+          </div>
+          <p class="card-text text-muted small flex-grow-1">
+            Heritage Minis ethnic sets, pattu pavadais, and comfortable festive wear.
+          </p>
+          <a href="{{ url_for('kidswear') }}" class="btn btn-maroon w-100 mt-2">
+            Explore <i class="bi bi-arrow-right ms-1"></i>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Watches card -->
+    <div class="col-sm-6 col-lg-3">
+      <div class="card category-card h-100">
+        <div class="card-body p-4 d-flex flex-column">
+          <div class="d-flex align-items-center mb-3">
+            <span class="rounded-circle bg-light d-flex align-items-center justify-content-center me-2" style="width: 40px; height: 40px; border: 1px solid rgba(128,0,0,0.15);">
+              <!-- Watch Line Icon -->
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-maroon">
+                <circle cx="12" cy="12" r="7"/>
+                <polyline points="12 9 12 12 13.5 13.5"/>
+                <path d="M16.51 17.35l-.35 3.83a2 2 0 0 1-2 1.82H9.83a2 2 0 0 1-2-1.82l-.35-3.83m.01-10.7l.35-3.83A2 2 0 0 1 9.83 1h4.34a2 2 0 0 1 2 1.82l.35 3.83"/>
+              </svg>
+            </span>
+            <h5 class="card-title mb-0 fs-5">Watches</h5>
+          </div>
+          <p class="card-text text-muted small flex-grow-1">
+            Timeless horological craft and sophisticated wristwatches for every celebration.
+          </p>
+          <a href="{{ url_for('watches') }}" class="btn btn-maroon w-100 mt-2">
+            Explore <i class="bi bi-arrow-right ms-1"></i>
+          </a>
+        </div>
       </div>
     </div>
   </div>
-</div>
+</section>
+
+<!-- 5. Trust Signal Section: High-contrast warm gold card standing out from cream background -->
+<section class="trust-signal-section mb-5">
+  <div class="card trust-signal-card p-4 p-md-5 text-center">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-center gap-3">
+      <div class="d-flex align-items-center text-start">
+        <span class="rounded-circle bg-white d-flex align-items-center justify-content-center me-3 shadow-sm" style="width: 52px; height: 52px; min-width: 52px; border: 1px solid rgba(201,162,39,0.3);">
+          <i class="bi bi-shield-check text-gold" style="font-size: 1.85rem;"></i>
+        </span>
+        <div>
+          <span class="text-uppercase small text-muted fw-bold d-block" style="letter-spacing: 0.8px;">Generations of Trust</span>
+          <span class="fw-bold text-maroon fs-5">
+            Trusted by thousands of families across coastal Karnataka for premium silks
+          </span>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 justify-content-center">
+        <span class="badge bg-white text-dark border px-3 py-2 shadow-sm rounded-pill">
+          <i class="bi bi-geo-alt-fill text-maroon me-1"></i>Bannanje, Udupi
+        </span>
+        <span class="badge bg-white text-dark border px-3 py-2 shadow-sm rounded-pill">
+          <i class="bi bi-patch-check-fill text-gold me-1"></i>Authentic Silks
+        </span>
+        <span class="badge bg-white text-dark border px-3 py-2 shadow-sm rounded-pill">
+          <i class="bi bi-truck text-success me-1"></i>Express Shipping
+        </span>
+      </div>
+    </div>
+  </div>
+</section>
 
 {% endblock %}

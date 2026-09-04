@@ -55,10 +55,10 @@
                   {% if item.size %}
                   <span class="badge bg-secondary ms-1">Size: {{ item.size }}</span>
                   {% endif %}
-                  <div class="text-muted small">Qty: {{ item.qty }} &times; ₹{{ item.price }}</div>
+                  <div class="text-muted small">Qty: {{ item.qty }} &times; {{ item.price|currency }}</div>
                 </td>
                 <td class="text-end py-2 fw-semibold">
-                  ₹{{ item.price * item.qty }}
+                  {{ (item.price * item.qty)|currency }}
                 </td>
               </tr>
               {% endfor %}
@@ -66,7 +66,7 @@
             <tfoot>
               <tr>
                 <td class="pt-3 fw-bold text-dark fs-6">Grand Total:</td>
-                <td class="pt-3 text-end fw-bold text-maroon fs-5">₹{{ order.total_amount }}</td>
+                <td class="pt-3 text-end fw-bold text-maroon fs-5">{{ order.total_amount|currency }}</td>
               </tr>
             </tfoot>
           </table>

@@ -127,11 +127,28 @@
 </main>
 
 <!-- Footer -->
-<footer class="footer-maroon mt-auto py-4">
+<footer class="footer-maroon mt-auto">
   <div class="container text-center text-white">
-    <p class="mb-1">© {{ 2026 }} Jayalaxmi Silks — Elegance in Every Thread</p>
-    <p class="small">Bannanje, Udupi, Karnataka • Premium Silks & Ethnic Wear</p>
-    <p class="small">Developed By Nagaraj Lakshman Naik</p>
+    <!-- Quick Links Row -->
+    <div class="footer-links d-flex flex-wrap justify-content-center align-items-center gap-3 gap-md-4 mb-3">
+      <a href="{{ url_for('menswear') }}">Menswear</a>
+      <a href="{{ url_for('womenswear') }}">Womenswear</a>
+      <a href="{{ url_for('kidswear') }}">Kidswear</a>
+      <a href="{{ url_for('watches') }}">Watches</a>
+      <a href="{{ url_for('offline_store') }}">Offline Store</a>
+      <a href="{{ url_for('feedback') }}">Contact &amp; Feedback</a>
+      <a href="{{ url_for('offline_store') }}">Return Policy</a>
+    </div>
+
+    <p class="mb-1 fw-semibold">© 2026 Jayalaxmi Silks — Elegance in Every Thread</p>
+    <p class="small text-white-50 mb-0">Bannanje, Udupi, Karnataka • Premium Silks &amp; Ethnic Wear</p>
+
+    <!-- Developer Credit separated at very bottom -->
+    <div class="footer-bottom">
+      <p class="small text-white-50 mb-0" style="font-size: 0.78rem; opacity: 0.75;">
+        Developed by Nagaraj Lakshman Naik
+      </p>
+    </div>
   </div>
 </footer>
 

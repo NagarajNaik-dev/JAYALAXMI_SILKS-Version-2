@@ -7,9 +7,9 @@ This project is a web-based e-commerce platform for a clothing and accessories s
 The application follows a typical Flask web application architecture:
 
 - Frontend: HTML templates with CSS styling
-- Backend: Python Flask application
-- Database: SQLite (through Flask-SQLAlchemy)
-- Server deployment: Vercel-compatible Python app structure
+- Backend: Python Flask application (WSGI via Gunicorn)
+- Database: Supabase PostgreSQL (Production) / SQLite fallback (Development)
+- Server deployment: Containerized via Docker (`python:3.11-slim` + Gunicorn) for deployment across Render, Railway, Fly.io, Cloud Run, or Vercel.
 
 The app is organized into separate modules for clarity:
 

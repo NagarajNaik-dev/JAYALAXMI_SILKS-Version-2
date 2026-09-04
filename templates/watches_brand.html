@@ -12,7 +12,7 @@
       <!-- Product details -->
       <div class="card-body d-flex flex-column">
         <h5 class="card-title">{{ p.name }}</h5>
-        <p class="card-text fw-bold">₹{{ p.price }}</p>
+        <p class="card-text fw-bold text-maroon">{{ p.price|currency }}</p>
         <p class="card-text"><small class="text-muted">Brand: {{ brand }}</small></p>
 
         <!-- View details button -->
