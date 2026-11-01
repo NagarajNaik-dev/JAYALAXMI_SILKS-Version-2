@@ -31,4 +31,5 @@ EXPOSE 5000
 
 # Run production WSGI server via Gunicorn
 # Binds dynamically to the $PORT env var injected by cloud platforms (defaults to 5000)
-CMD exec gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 2 --threads 4 --timeout 120 --access-logfile - --error-logfile - app:app
+# --forwarded-allow-ips="*" ensures Gunicorn forwards proxy headers (X-Forwarded-Proto, etc.) from Render
+CMD exec gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 2 --threads 4 --timeout 120 --forwarded-allow-ips="*" --access-logfile - --error-logfile - app:app

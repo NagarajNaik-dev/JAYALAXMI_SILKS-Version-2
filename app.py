@@ -5,6 +5,7 @@
 from flask import Flask, render_template, request, redirect, url_for, session, flash
 from models import db, User, Feedback, Order, PendingProduct, Product
 from werkzeug.utils import secure_filename
+from werkzeug.middleware.proxy_fix import ProxyFix
 from authlib.integrations.flask_client import OAuth
 from flask_migrate import Migrate
 from dotenv import load_dotenv
@@ -19,6 +20,10 @@ load_dotenv()
 # config and database files in a separate "instance" folder.
 app = Flask(__name__, instance_relative_config=True)
 
+# Apply ProxyFix middleware so Flask respects reverse proxy headers (e.g. Render)
+# Ensures url_for(..., _external=True) generates https:// when behind a TLS-terminating proxy.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
 # --- SECURE SECRET KEY ---
 # Looks for a strong random key on Vercel, falls back to a development string locally
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev_fallback_key_only_unsecure')
@@ -29,6 +34,23 @@ app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev_fallback_key_only_u
 # Set USE_SUPABASE=false (or omit) to use local SQLite.
 use_supabase = os.environ.get('USE_SUPABASE', 'false').strip().lower() == 'true'
 
+def normalize_db_url(url: str) -> str:
+    """Normalize PostgreSQL connection strings for SQLAlchemy compatibility.
+    
+    1. Fix legacy 'postgres://' scheme to 'postgresql://'.
+    2. If no specific driver dialect is provided (i.e. starts with 'postgresql://'
+       and not 'postgresql+...'), default to 'postgresql+psycopg2://' so that
+       SQLAlchemy (especially v2.1+) uses psycopg2-binary instead of raising
+       ModuleNotFoundError: No module named 'psycopg'.
+    """
+    if not url:
+        return url
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://") and not url.startswith("postgresql+"):
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
 if use_supabase:
     # --- SUPABASE (Postgres) ---
     # Use the Supavisor connection-pooling URL (port 6543) for app traffic.
@@ -38,10 +60,10 @@ if use_supabase:
             "USE_SUPABASE is true but SUPABASE_DB_URL is not set. "
             "Add it to your .env or environment variables."
         )
-    # Normalize: some providers use 'postgres://' but SQLAlchemy requires 'postgresql://'
-    if supabase_url.startswith("postgres://"):
-        supabase_url = supabase_url.replace("postgres://", "postgresql://", 1)
-    app.config['SQLALCHEMY_DATABASE_URI'] = supabase_url
+
+
+
+    app.config['SQLALCHEMY_DATABASE_URI'] = normalize_db_url(supabase_url)
     # Connection pool settings tuned for Supavisor (port 6543)
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
         'pool_pre_ping': True,    # Verify connections before use (handles Supavisor timeouts)
@@ -54,9 +76,9 @@ else:
     # Check if a DATABASE_URL is set (e.g. on Vercel) before falling back to file-based SQLite
     db_url = os.environ.get('DATABASE_URL')
     if db_url:
-        if db_url.startswith("postgres://"):
-            db_url = db_url.replace("postgres://", "postgresql://", 1)
-        app.config['SQLALCHEMY_DATABASE_URI'] = db_url
+
+
+        app.config['SQLALCHEMY_DATABASE_URI'] = normalize_db_url(db_url)
     else:
         os.makedirs(app.instance_path, exist_ok=True)
         app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + os.path.join(app.instance_path, 'shop.db')

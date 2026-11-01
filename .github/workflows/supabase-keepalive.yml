@@ -1,0 +1,72 @@
+# ==============================================================================
+# Supabase Keep-Alive Scheduled Workflow
+# ==============================================================================
+# Why this exists:
+# Free-tier Supabase projects automatically pause after 7 days of inactivity.
+# This workflow runs a direct, lightweight database ping (SELECT 1) twice a week
+# to ensure the project remains active even during quiet periods.
+#
+# GitHub Secret Configuration:
+# 1. In your GitHub repository, go to: Settings > Secrets and variables > Actions
+# 2. Under "Repository secrets", click "New repository secret"
+# 3. Name:  SUPABASE_DB_URL
+# 4. Value: Paste your Supabase Supavisor connection pooling string (port 6543)
+#           Format: postgresql://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres
+# ==============================================================================
+
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Runs twice a week: Every Monday and Thursday at 06:00 UTC (11:30 AM IST)
+    - cron: '0 6 * * 1,4'
+  workflow_dispatch:
+    # Allows manual execution anytime via GitHub Actions tab
+
+jobs:
+  ping-supabase:
+    name: Ping Supabase Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install database driver
+        run: pip install --no-cache-dir psycopg2-binary
+
+      - name: Run keep-alive query
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          python - << 'EOF'
+          import os
+          import sys
+          import psycopg2
+
+          db_url = os.environ.get("SUPABASE_DB_URL", "").strip()
+
+          if not db_url:
+              print("::error::SUPABASE_DB_URL repository secret is not set or empty!", file=sys.stderr)
+              print("Please configure SUPABASE_DB_URL under Settings > Secrets and variables > Actions.")
+              sys.exit(1)
+
+          # Normalize dialect prefix if needed
+          if db_url.startswith("postgres://"):
+              db_url = db_url.replace("postgres://", "postgresql://", 1)
+
+          print("Connecting directly to Supabase...")
+          try:
+              conn = psycopg2.connect(db_url, connect_timeout=20)
+              with conn.cursor() as cur:
+                  cur.execute("SELECT 1;")
+                  result = cur.fetchone()
+                  print(f"✓ Keep-alive query successful! Response: {result}")
+              conn.close()
+          except Exception as exc:
+              print(f"::error::Supabase connection failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          EOF

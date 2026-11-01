@@ -83,4 +83,4 @@ class Product(db.Model):
             "sub_category": self.brand,
             "price": self.price,
             "img": self.img
-        }
+        }

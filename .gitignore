@@ -1,0 +1,41 @@
+# ==============================================================================
+# Jayalaxmi Silks — .gitignore
+# ==============================================================================
+
+# Environment variables & secrets (CRITICAL: NEVER COMMIT SECRETS TO VCS)
+.env
+.env.*
+!.env.example
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+*.pyo
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Local database files & instance storage
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE, Editor, & OS metadata
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Logs & temp files
+*.log
+scratch/
