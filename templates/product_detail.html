@@ -11,6 +11,7 @@
     <h2 class="mb-2">{{ product.name }}</h2>
     <h4 class="mb-4 text-maroon">{{ product.price|currency }}</h4>
     <p class="text-muted mb-4">Category: {{ product.category }} {% if product.sub_category %} - {{ product.sub_category }} {% endif %}</p>
+    <p class="small text-muted"><span class="text-gold">7-day easy returns</span> · <a href="{{ url_for('return_policy') }}">View return policy</a></p>
 
     <form method="post" action="{{ url_for('add_to_cart', pid=product.id) }}" id="addToCartForm">
       
@@ -40,6 +41,60 @@
     </form>
   </div>
 </div>
+
+<section class="card premium-card p-4 mb-4">
+  <h3 class="text-maroon">Customer reviews</h3>
+  <div class="mb-3">
+    <span class="text-gold fs-4">{% for star in range(1, 6) %}{{ '★' if star <= rating.average|round(0, 'floor') else '☆' }}{% endfor %}</span>
+    <strong>{{ rating.average }}</strong> / 5 ({{ rating.count }})
+  </div>
+  <div class="row small mb-4">
+    {% for stars, count in breakdown.items() %}
+    <div class="col-sm-6 col-md-4">{{ stars }} star: {{ count }}</div>
+    {% endfor %}
+  </div>
+
+  {% if session.get('user_id') %}
+  <form method="post" action="{{ url_for('submit_product_review', pid=product.id) }}" class="mb-4">
+    <h5>{{ 'Edit your review' if review_by_user else 'Write a review' }}</h5>
+    <fieldset class="mb-3">
+      <legend class="form-label fs-6">Rating</legend>
+      <div class="review-stars" role="radiogroup" aria-label="Product rating">
+        {% for value in range(1, 6) %}
+        <input type="radio" id="rating{{ value }}" name="rating" value="{{ value }}" {% if review_by_user and review_by_user.rating == value %}checked{% endif %} required>
+        <label for="rating{{ value }}" title="{{ value }} stars">★</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <label for="review-comment" class="form-label">Comment (optional)</label>
+    <textarea id="review-comment" name="comment" maxlength="1000" rows="3" class="form-control mb-2">{{ review_by_user.comment if review_by_user else '' }}</textarea>
+    <button class="btn btn-maroon" type="submit">Save review</button>
+  </form>
+  {% else %}
+  <p><a href="{{ url_for('auth_google') }}">Sign in to write a review</a></p>
+  {% endif %}
+
+  {% for review in reviews.items %}
+  <article class="border-top pt-3 mb-3">
+    <div class="d-flex justify-content-between">
+      <strong>{{ review.user.name.split(' ')[0] }}{% if review.user.name.split(' ')|length > 1 %} {{ review.user.name.split(' ')[-1][0] }}.{% endif %}</strong>
+      <small class="text-muted">{{ review.created_at.strftime('%Y-%m-%d') }}</small>
+    </div>
+    <div class="text-gold">{% for star in range(1, 6) %}{{ '★' if star <= review.rating else '☆' }}{% endfor %}</div>
+    {% if review_is_verified(review.user_id, product.id) %}<span class="badge bg-success">Verified purchase</span>{% endif %}
+    {% if review.comment %}<p class="mb-0 mt-2">{{ review.comment }}</p>{% endif %}
+  </article>
+  {% else %}
+  <p class="text-muted">No reviews yet.</p>
+  {% endfor %}
+  {% if reviews.pages > 1 %}
+  <nav aria-label="Review pages">
+    {% for page_number in reviews.iter_pages() %}
+      {% if page_number %}<a class="btn btn-sm {% if page_number == reviews.page %}btn-maroon{% else %}btn-outline-maroon{% endif %}" href="{{ url_for('product_detail', pid=product.id, page=page_number) }}">{{ page_number }}</a>{% endif %}
+    {% endfor %}
+  </nav>
+  {% endif %}
+</section>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/rating.html" import render_rating %}
 {% block content %}
 
 <!-- Page heading showing the category dynamically -->
@@ -18,6 +19,7 @@
         <h5 class="card-title">{{ p.name }}</h5>
         <!-- Product price -->
         <p class="card-text fw-bold text-maroon">{{ p.price|currency }}</p>
+        {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
         
         <!-- View details button -->
         <a href="{{ url_for('product_detail', pid=p.id) }}" 

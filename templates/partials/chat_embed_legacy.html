@@ -1,0 +1,19 @@
+{# 
+  LEGACY IBM WATSONX ASSISTANT EMBED
+  Preserved for rollback capability. To restore, include this partial in base.html:
+  {% include "partials/chat_embed_legacy.html" %}
+#}
+<script>
+  window.watsonAssistantChatOptions = {
+    integrationID: "d119909c-e805-471a-bf7e-650e4a178843", // The ID of this integration.
+    region: "au-syd", // The region your integration is hosted in.
+    serviceInstanceID: "f74f23c9-bf28-41d7-91fa-2473226a2048", // The ID of your service instance.
+    onLoad: async (instance) => { await instance.render(); }
+  };
+  setTimeout(function () {
+    const t = document.createElement('script');
+    t.src = "https://web-chat.global.assistant.watson.appdomain.cloud/versions/" + (window.watsonAssistantChatOptions.clientVersion || 'latest') + "/WatsonAssistantChatEntry.js";
+    document.head.appendChild(t);
+  });
+</script>
+

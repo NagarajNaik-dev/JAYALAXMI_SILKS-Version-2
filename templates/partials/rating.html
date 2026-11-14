@@ -1,0 +1,12 @@
+{% macro render_rating(rating) -%}
+{% set average = rating.get('average', 0) %}
+{% set count = rating.get('count', 0) %}
+<span class="text-gold small" aria-label="{{ average }} out of 5 stars">
+  {% if count %}
+    {% for star in range(1, 6) %}{{ '★' if star <= average|round(0, 'floor') else '☆' }}{% endfor %}
+    <span class="text-muted">({{ average }}, {{ count }})</span>
+  {% else %}
+    ☆☆☆☆☆ <span class="text-muted">(0)</span>
+  {% endif %}
+</span>
+{%- endmacro %}

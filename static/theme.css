@@ -213,6 +213,36 @@ body {
   word-break: break-word;
 }
 
+.text-gold {
+  color: var(--gold) !important;
+}
+
+.review-stars {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 0.15rem;
+}
+.review-stars input {
+  position: absolute;
+  opacity: 0;
+}
+.review-stars label {
+  color: #777;
+  cursor: pointer;
+  font-size: 1.7rem;
+  line-height: 1;
+}
+.review-stars label:hover,
+.review-stars label:hover ~ label,
+.review-stars input:checked ~ label {
+  color: var(--gold);
+}
+.review-stars input:focus-visible + label {
+  outline: 2px solid var(--maroon);
+  outline-offset: 2px;
+}
+
 /* High-Contrast Trust Signal Banner */
 .trust-signal-card {
   background: linear-gradient(135deg, #ffffff 0%, #fffbf2 50%, #fff5e3 100%);
@@ -243,4 +273,17 @@ body {
   .premium-card:hover .btn-maroon {
     opacity: 1;
   }
+}
+
+/* ==========================================================================
+   IBM Watson Assistant Chatbot Host Overlay Protection
+   Ensures launcher and chat window remain visible and above all page elements
+   ========================================================================== */
+#WatsonAssistantChatHost,
+.WatsonAssistantChatHost {
+  position: fixed !important;
+  z-index: 99999 !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  display: block !important;
 }

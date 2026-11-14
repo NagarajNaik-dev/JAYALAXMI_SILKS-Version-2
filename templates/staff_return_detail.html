@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h2 class="text-maroon">Return Request #{{ return_request.id }}</h2>
+  <a href="{{ url_for('staff_returns') }}" class="btn btn-outline-maroon">Back to returns</a>
+</div>
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card premium-card p-4 mb-4">
+      <h5 class="text-maroon">Order &amp; customer</h5>
+      <dl class="row mb-0">
+        <dt class="col-sm-4">Order</dt><dd class="col-sm-8">#{{ return_request.order.id }}</dd>
+        <dt class="col-sm-4">Order date</dt><dd class="col-sm-8">{{ return_request.order.created_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+        <dt class="col-sm-4">Delivery date</dt><dd class="col-sm-8">{{ (return_request.order.delivered_at or return_request.order.created_at).strftime('%Y-%m-%d %H:%M') }}</dd>
+        <dt class="col-sm-4">Customer</dt><dd class="col-sm-8">{{ return_request.user.name }}</dd>
+        <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ return_request.user.email }}</dd>
+      </dl>
+      <h6 class="text-maroon mt-4">Items</h6>
+      <ul>{% for item in return_request.order.items %}<li>{{ item.qty }}x {{ item.name }}{% if item.size %} (Size: {{ item.size }}){% endif %}</li>{% endfor %}</ul>
+    </div>
+    <div class="card premium-card p-4">
+      <h5 class="text-maroon">Return request</h5>
+      <p><strong>Reason:</strong> {{ return_request.reason }}</p>
+      <p><strong>Details:</strong> {{ return_request.details or '—' }}</p>
+      <p><strong>Current status:</strong> <span class="badge bg-info text-dark">{{ return_request.status }}</span></p>
+      <h6 class="text-maroon mt-3">Photos</h6>
+      {% if return_request.photos %}
+      <div class="d-flex flex-wrap gap-3">{% for photo in return_request.photos %}<a href="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" target="_blank" rel="noopener"><img src="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" alt="Return photo {{ loop.index }}" width="120" height="120" class="rounded object-fit-cover border"></a>{% endfor %}</div>
+      {% else %}<p class="text-muted">No photos attached.</p>{% endif %}
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card premium-card p-4 mb-4">
+      <h5 class="text-maroon">Update request</h5>
+      <form method="post" action="{{ url_for('update_return_request', return_id=return_request.id) }}">
+        <label class="form-label" for="status">Status</label>
+        <select id="status" name="status" class="form-select mb-3">
+          {% for status in ['Requested', 'Approved', 'Rejected', 'Received', 'Refunded', 'Exchanged'] %}<option value="{{ status }}" {% if return_request.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
+        </select>
+        <label class="form-label" for="staff-note">Add note</label>
+        <textarea id="staff-note" name="staff_note" maxlength="2000" rows="4" class="form-control mb-3"></textarea>
+        <button class="btn btn-maroon">Save update</button>
+      </form>
+    </div>
+    <div class="card premium-card p-4">
+      <h5 class="text-maroon">Notes history</h5>
+      {% for entry in return_request.staff_note_history %}
+      <div class="border-bottom pb-2 mb-2"><small class="text-muted">{{ entry.timestamp }} · {{ entry.updated_by }} · {{ entry.status }}</small><div>{{ entry.note }}</div></div>
+      {% else %}<p class="text-muted mb-0">No staff notes yet.</p>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

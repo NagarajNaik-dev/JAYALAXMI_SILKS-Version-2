@@ -1,5 +1,6 @@
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
+from sqlalchemy import CheckConstraint, UniqueConstraint
 
 # Initialize SQLAlchemy instance
 db = SQLAlchemy()
@@ -46,7 +47,53 @@ class Order(db.Model):
     status = db.Column(db.String(20), default='Pending') # Pending, Processing, Shipped, Delivered, Cancelled
     items = db.Column(db.JSON, nullable=False, default=list) # Array of line items: id, name, price, qty, size
     status_history = db.Column(db.JSON, nullable=False, default=list) # Array of {status, timestamp}
+    delivered_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class ReturnRequest(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('order.id'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    reason = db.Column(db.String(40), nullable=False)
+    details = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(20), nullable=False, default='Requested', index=True)
+    staff_note = db.Column(db.Text, nullable=True)
+    staff_note_history = db.Column(db.JSON, nullable=False, default=list)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    order = db.relationship('Order', backref='return_requests')
+    user = db.relationship('User')
+    photos = db.relationship('ReturnPhoto', backref='return_request', lazy=True,
+                             cascade='all, delete-orphan')
+
+
+class ReturnPhoto(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    return_request_id = db.Column(db.Integer, db.ForeignKey('return_request.id'),
+                                  nullable=False, index=True)
+    content_type = db.Column(db.String(50), nullable=False)
+    data = db.Column(db.LargeBinary, nullable=False)
+    byte_size = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class ProductReview(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    rating = db.Column(db.Integer, nullable=False)
+    comment = db.Column(db.String(1000), nullable=True)
+    is_visible = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    product = db.relationship('Product', backref='reviews')
+    user = db.relationship('User')
+
+    __table_args__ = (
+        UniqueConstraint('user_id', 'product_id', name='uq_product_review_user_product'),
+        CheckConstraint('rating >= 1 AND rating <= 5', name='ck_product_review_rating'),
+    )
 
 # PendingProduct model for staff proposed items
 class PendingProduct(db.Model):
@@ -68,6 +115,7 @@ class Product(db.Model):
     brand = db.Column(db.String(100), nullable=False)
     price = db.Column(db.Float, nullable=False)
     img = db.Column(db.String(200), nullable=False)
+    is_premium = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     @property
@@ -82,5 +130,6 @@ class Product(db.Model):
             "brand": self.brand,
             "sub_category": self.brand,
             "price": self.price,
-            "img": self.img
+            "img": self.img,
+            "is_premium": self.is_premium
         }

@@ -22,6 +22,7 @@
   <div class="col-md-5">
     <div class="card premium-card p-4 bg-light">
       <h4 class="mb-3">Order Summary</h4>
+      <p class="small text-muted">7-day easy returns · <a href="{{ url_for('return_policy') }}" target="_blank" rel="noopener">View return policy</a></p>
       <ul class="list-group mb-3">
         {% for item in session.get('cart', []) %}
         <li class="list-group-item d-flex justify-content-between lh-sm">

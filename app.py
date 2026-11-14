@@ -2,8 +2,8 @@
 # Flask for web framework, render_template for HTML pages,
 # request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
 # models.py holds our database setup and User/Feedback models.
-from flask import Flask, render_template, request, redirect, url_for, session, flash
-from models import db, User, Feedback, Order, PendingProduct, Product
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file
+from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 from authlib.integrations.flask_client import OAuth
@@ -12,6 +12,126 @@ from dotenv import load_dotenv
 from functools import wraps
 import os
 import datetime
+import io
+from sqlalchemy import case, or_
+from PIL import Image, ImageOps, UnidentifiedImageError
+from decimal import Decimal, ROUND_HALF_UP
+from collections import namedtuple
+
+# India Standard Time (UTC+05:30) fixed offset (India does not observe DST)
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+
+def now_ist() -> datetime.datetime:
+    """Return current time in India Standard Time (UTC+05:30)."""
+    return datetime.datetime.now(IST)
+
+def to_ist(dt):
+    """Normalize a naive (assumed UTC) or aware datetime to IST."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(IST)
+
+def round_half_up(value: float) -> int:
+    """Round a numerical price to the nearest whole rupee (round half up)."""
+    if value is None:
+        return 0
+    return int(Decimal(str(value)).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
+class EffectivePrice(namedtuple('EffectivePrice', ['final_price', 'original_price', 'discount_percent', 'event'])):
+    @property
+    def has_discount(self):
+        return self.discount_percent > 0
+
+    @property
+    def discount_amount(self):
+        return max(0, self.original_price - self.final_price)
+
+def get_active_events_for_product(product_id, when=None):
+    """Placeholder hook to query live event discounts for a product. Implemented in Part 2."""
+    try:
+        from models import Event, EventProduct
+        if when is None:
+            when = now_ist()
+        elif when.tzinfo is None:
+            when = to_ist(when)
+        links = EventProduct.query.filter_by(product_id=product_id).all()
+        active = []
+        for link in links:
+            ev = link.event
+            if ev and hasattr(ev, 'is_active_at') and ev.is_active_at(when):
+                active.append((ev, float(ev.web_discount_percent or 0)))
+        return active
+    except Exception:
+        return []
+
+def effective_price(product, when=None):
+    """
+    Calculate effective price for a product at a given time in IST.
+    Returns EffectivePrice(final_price, original_price, discount_percent, event).
+    Final price is rounded to the nearest whole rupee (half up).
+    """
+    if product is None:
+        return EffectivePrice(0, 0, 0, None)
+    
+    orig = float(product.price)
+    if when is None:
+        when = now_ist()
+    elif when.tzinfo is None:
+        when = to_ist(when)
+
+    best_event = None
+    best_discount_percent = 0.0
+
+    # Premium products are strictly excluded from event discounts
+    is_premium = getattr(product, 'is_premium', False)
+    if not is_premium:
+        active_events = get_active_events_for_product(product.id, when)
+        if active_events:
+            for ev, disc in active_events:
+                if disc > best_discount_percent:
+                    best_discount_percent = disc
+                    best_event = ev
+
+    if best_discount_percent > 0:
+        discounted = orig * (1.0 - (best_discount_percent / 100.0))
+        final_price = round_half_up(discounted)
+    else:
+        final_price = round_half_up(orig)
+
+    return EffectivePrice(
+        final_price=final_price,
+        original_price=orig,
+        discount_percent=best_discount_percent,
+        event=best_event
+    )
+
+def get_order_item_snapshot(item, product=None):
+    """
+    Retrieve price snapshot from an order line item dictionary.
+    Falls back to stored price or product price if snapshot fields are absent.
+    """
+    if not item:
+        return {'unit_price_paid': 0.0, 'original_price': 0.0, 'discount_percent': 0.0, 'event_id': None}
+    unit_paid = item.get('unit_price_paid')
+    if unit_paid is None:
+        unit_paid = item.get('price')
+    if unit_paid is None and product:
+        unit_paid = product.price
+    orig = item.get('original_price')
+    if orig is None:
+        orig = item.get('price')
+    if orig is None and product:
+        orig = product.price
+    discount_pct = item.get('discount_percent', 0.0)
+    event_id = item.get('event_id')
+    return {
+        'unit_price_paid': float(unit_paid or 0.0),
+        'original_price': float(orig or 0.0),
+        'discount_percent': float(discount_pct or 0.0),
+        'event_id': event_id
+    }
 
 # Load environment variables from .env file (if it exists)
 load_dotenv()
@@ -19,6 +139,21 @@ load_dotenv()
 # Initialize the Flask app. The instance_relative_config=True lets us keep
 # config and database files in a separate "instance" folder.
 app = Flask(__name__, instance_relative_config=True)
+RETURN_WINDOW_DAYS = 7
+RETURN_REASONS = ['wrong size', 'defective/damaged', 'not as described', 'wrong item', 'other']
+RETURN_STATUSES = ['Requested', 'Approved', 'Rejected', 'Received', 'Refunded', 'Exchanged']
+RETURN_STATUS_TRANSITIONS = {
+    'Requested': {'Requested', 'Approved', 'Rejected'},
+    'Approved': {'Approved', 'Received', 'Rejected'},
+    'Received': {'Received', 'Refunded', 'Exchanged'},
+    'Rejected': {'Rejected'},
+    'Refunded': {'Refunded'},
+    'Exchanged': {'Exchanged'},
+}
+RETURN_PHOTO_MAX_BYTES = 5 * 1024 * 1024
+RETURN_PHOTO_MAX_COUNT = 3
+RETURN_PHOTO_CONTENT_TYPES = {'image/png', 'image/jpeg', 'image/webp'}
+RETURN_PHOTO_FORMATS = {'PNG', 'JPEG', 'WEBP'}
 
 # Apply ProxyFix middleware so Flask respects reverse proxy headers (e.g. Render)
 # Ensures url_for(..., _external=True) generates https:// when behind a TLS-terminating proxy.
@@ -127,7 +262,21 @@ def staff_required(f):
 @app.context_processor
 def inject_cart_count():
     cart = session.get('cart', [])
+
     return {"cart_count": sum(item['qty'] for item in cart)}
+
+@app.context_processor
+def inject_store_constants():
+    return {
+        "return_window_days": RETURN_WINDOW_DAYS,
+        "effective_price": effective_price,
+        "now_ist": now_ist,
+        "get_order_item_snapshot": get_order_item_snapshot
+    }
+
+@app.template_filter('effective_price')
+def effective_price_filter(product):
+    return effective_price(product)
 
 # Jinja template filters for clean, professional currency formatting
 @app.template_filter('currency')
@@ -205,11 +354,81 @@ def get_featured_products(limit=6):
 
     return featured
 
+def product_rating_map(product_ids):
+    if not product_ids:
+        return {}
+    rows = (
+        db.session.query(
+            ProductReview.product_id,
+            db.func.avg(ProductReview.rating),
+            db.func.count(ProductReview.id)
+        )
+        .filter(ProductReview.product_id.in_(product_ids), ProductReview.is_visible.is_(True))
+        .group_by(ProductReview.product_id)
+        .all()
+    )
+    return {
+        product_id: {'average': round(float(average), 1), 'count': count}
+        for product_id, average, count in rows
+    }
+
+def return_eligibility(order):
+    if order.status != 'Delivered':
+        return False
+    delivered_at = order.delivered_at or order.created_at
+    if not delivered_at:
+        return False
+    delivered_ist = to_ist(delivered_at)
+    return now_ist() <= delivered_ist + datetime.timedelta(days=RETURN_WINDOW_DAYS)
+
+def active_return_request(order_id):
+    return ReturnRequest.query.filter(
+        ReturnRequest.order_id == order_id,
+        ReturnRequest.status != 'Rejected'
+    ).order_by(ReturnRequest.created_at.desc()).first()
+
+def process_return_photo(upload):
+    if not upload or not upload.filename:
+        raise ValueError("Each selected photo must have a filename.")
+    if upload.content_type not in RETURN_PHOTO_CONTENT_TYPES:
+        raise ValueError("Photos must be PNG, JPG/JPEG, or WebP images.")
+    raw_data = upload.read()
+    if len(raw_data) > RETURN_PHOTO_MAX_BYTES:
+        raise ValueError("Each photo must be 5 MB or smaller.")
+    try:
+        with Image.open(io.BytesIO(raw_data)) as image:
+            if image.format not in RETURN_PHOTO_FORMATS:
+                raise ValueError("Each photo must be a PNG, JPG/JPEG, or WebP image.")
+            image.verify()
+        with Image.open(io.BytesIO(raw_data)) as image:
+            image = ImageOps.exif_transpose(image).convert('RGB')
+            image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            image.save(output, format='JPEG', quality=85, optimize=True)
+            normalized = output.getvalue()
+    except (UnidentifiedImageError, OSError):
+        raise ValueError("One of the selected files is not a valid image.")
+    return normalized, 'image/jpeg'
+
+def return_photo_access_allowed(return_request):
+    return (
+        session.get('user_role') in ('staff', 'admin')
+        or return_request.user_id == session.get('user_id')
+    )
+
+def review_is_verified(user_id, product_id):
+    orders = Order.query.filter_by(user_id=user_id).all()
+    return any(
+        any(item.get('id') == product_id for item in (order.items or []))
+        for order in orders
+    )
+
 # Home page
 @app.route('/')
 def home():
     featured_products = get_featured_products(limit=6)
-    return render_template("home.html", featured_products=featured_products)
+    ratings = product_rating_map([product.id for product in featured_products])
+    return render_template("home.html", featured_products=featured_products, ratings=ratings)
 
 # --- GOOGLE OAUTH AUTHENTICATION ROUTES ---
 
@@ -295,7 +514,8 @@ def category_view(category):
     if not products:
         flash("Category not found.", "danger")
         return redirect(url_for('home'))
-    return render_template("products.html", category=category, products=products)
+    ratings = product_rating_map([product.id for product in products])
+    return render_template("products.html", category=category, products=products, ratings=ratings)
 
 @app.route('/product/<int:pid>')
 def product_detail(pid):
@@ -308,7 +528,63 @@ def product_detail(pid):
     if product.brand == 'Sarees' or product.category.lower() == 'watches':
         needs_sizing = False
     
-    return render_template("product_detail.html", product=product, needs_sizing=needs_sizing)
+    rating = product_rating_map([product.id]).get(product.id, {'average': 0, 'count': 0})
+    breakdown = {
+        value: ProductReview.query.filter_by(
+            product_id=product.id, rating=value, is_visible=True
+        ).count()
+        for value in range(5, 0, -1)
+    }
+    page = request.args.get('page', 1, type=int)
+    reviews = (
+        ProductReview.query
+        .filter_by(product_id=product.id, is_visible=True)
+        .order_by(ProductReview.created_at.desc())
+        .paginate(page=max(page, 1), per_page=10, error_out=False)
+    )
+    review_by_user = None
+    if session.get('user_id'):
+        review_by_user = ProductReview.query.filter_by(
+            product_id=product.id, user_id=session['user_id']
+        ).first()
+    return render_template(
+        "product_detail.html", product=product, needs_sizing=needs_sizing,
+        rating=rating, breakdown=breakdown, reviews=reviews,
+        review_by_user=review_by_user
+    )
+
+@app.route('/product/<int:pid>/review', methods=['POST'])
+def submit_product_review(pid):
+    if 'user_id' not in session:
+        flash("Please sign in to write a review.", "warning")
+        return redirect(url_for('product_detail', pid=pid))
+    product = Product.query.get_or_404(pid)
+    try:
+        rating = int(request.form.get('rating', '0'))
+    except ValueError:
+        rating = 0
+    comment = request.form.get('comment', '').strip()
+    if rating not in range(1, 6):
+        flash("Please choose a rating from 1 to 5 stars.", "warning")
+        return redirect(url_for('product_detail', pid=product.id))
+    if len(comment) > 1000:
+        flash("Review comments must be 1000 characters or fewer.", "warning")
+        return redirect(url_for('product_detail', pid=product.id))
+    review = ProductReview.query.filter_by(
+        product_id=product.id, user_id=session['user_id']
+    ).first()
+    if review:
+        review.rating = rating
+        review.comment = comment or None
+        review.updated_at = datetime.datetime.utcnow()
+    else:
+        db.session.add(ProductReview(
+            product_id=product.id, user_id=session['user_id'],
+            rating=rating, comment=comment or None
+        ))
+    db.session.commit()
+    flash("Your review has been saved.", "success")
+    return redirect(url_for('product_detail', pid=product.id))
 
 # Add product to cart by ID.
 @app.route('/add_to_cart/<int:pid>', methods=['GET', 'POST'])
@@ -335,17 +611,28 @@ def add_to_cart(pid):
         return redirect(url_for('product_detail', pid=pid))
 
     cart = session.get('cart', [])
+
+    eff_add = effective_price(product)
     # If product already in cart with same size, increase qty.
     for item in cart:
         if item['id'] == pid and item.get('size') == size:
             item['qty'] += 1
+            item['price'] = eff_add.final_price
+            item['unit_price_paid'] = eff_add.final_price
+            item['original_price'] = eff_add.original_price
+            item['discount_percent'] = eff_add.discount_percent
+            item['event_id'] = eff_add.event.id if eff_add.event else None
             break
     else:
         # Otherwise, add new entry.
         cart.append({
             "id": product.id,
             "name": product.name,
-            "price": product.price,
+            "price": eff_add.final_price,
+            "unit_price_paid": eff_add.final_price,
+            "original_price": eff_add.original_price,
+            "discount_percent": eff_add.discount_percent,
+            "event_id": eff_add.event.id if eff_add.event else None,
             "qty": 1,
             "size": size
         })
@@ -362,6 +649,17 @@ def view_cart():
         return redirect(url_for('login'))
 
     cart = session.get('cart', [])
+
+    for item in cart:
+        prod = Product.query.get(item.get('id'))
+        if prod:
+            eff = effective_price(prod)
+            item['price'] = eff.final_price
+            item['unit_price_paid'] = eff.final_price
+            item['original_price'] = eff.original_price
+            item['discount_percent'] = eff.discount_percent
+            item['event_id'] = eff.event.id if eff.event else None
+    session['cart'] = cart
     subtotal = sum(item['price'] * item['qty'] for item in cart)
     total_items = sum(item['qty'] for item in cart)
 
@@ -384,6 +682,7 @@ def view_cart():
 @app.route('/remove_item/<int:pid>')
 def remove_item(pid):
     cart = session.get('cart', [])
+
     cart = [item for item in cart if item['id'] != pid]
     session['cart'] = cart
     flash("Item removed.", "info")
@@ -394,6 +693,7 @@ def remove_item(pid):
 def update_qty(pid):
     qty = int(request.form.get('qty', 1))
     cart = session.get('cart', [])
+
     for item in cart:
         if item['id'] == pid:
             item['qty'] = max(1, qty)  # Prevent zero or negative qty.
@@ -410,10 +710,21 @@ def checkout():
         return redirect(url_for('login'))
         
     cart = session.get('cart', [])
+
     if not cart:
         flash("Your cart is empty.", "warning")
         return redirect(url_for('home'))
 
+    for item in cart:
+        prod = Product.query.get(item.get('id'))
+        if prod:
+            eff = effective_price(prod)
+            item['price'] = eff.final_price
+            item['unit_price_paid'] = eff.final_price
+            item['original_price'] = eff.original_price
+            item['discount_percent'] = eff.discount_percent
+            item['event_id'] = eff.event.id if eff.event else None
+    session['cart'] = cart
     subtotal = sum(item['price'] * item['qty'] for item in cart)
     total_items = sum(item['qty'] for item in cart)
     discount = round(subtotal * 0.10, 2) if total_items >= 2 else 0
@@ -438,7 +749,7 @@ def checkout():
             total_amount=final_total,
             status='Pending',
             items=cart,
-            status_history=[{'status': 'Pending', 'timestamp': datetime.datetime.utcnow().isoformat()}]
+            status_history=[{'status': 'Pending', 'timestamp': now_ist().strftime('%Y-%m-%d %H:%M:%S IST')}]
         )
         db.session.add(order)
         db.session.commit()
@@ -471,6 +782,10 @@ def order_success():
 @app.route('/offline-store')
 def offline_store():
     return render_template("offline_store.html")
+
+@app.route('/return-policy')
+def return_policy():
+    return render_template("return_policy.html")
 
 @app.route('/feedback', methods=['GET', 'POST'])
 def feedback():
@@ -511,7 +826,8 @@ def menswear_brand(brand):
     # Show products for a specific menswear brand
     items = Product.query.filter(db.func.lower(Product.category) == 'menswear', Product.brand == brand).order_by(Product.id).all()
     if items:
-        return render_template("brand.html", brand=brand, products=items)
+        return render_template("brand.html", brand=brand, products=items,
+                               ratings=product_rating_map([item.id for item in items]))
     else:
         flash("Brand not found", "warning")
         return redirect(url_for('menswear'))
@@ -526,7 +842,8 @@ def womenswear_brand(brand):
     # Show products for a specific womenswear brand
     items = Product.query.filter(db.func.lower(Product.category) == 'womenswear', Product.brand == brand).order_by(Product.id).all()
     if items:
-        return render_template("womenswear_brand.html", brand=brand, items=items)
+        return render_template("womenswear_brand.html", brand=brand, items=items,
+                               ratings=product_rating_map([item.id for item in items]))
     else:
         flash("Brand not found", "warning")
         return redirect(url_for('womenswear'))
@@ -541,7 +858,8 @@ def kidswear_brand(brand):
     # Show products for a specific kidswear brand
     items = Product.query.filter(Product.category.in_(['Kidswear', 'Children Wear']), Product.brand == brand).order_by(Product.id).all()
     if items:
-        return render_template("kidswear_brand.html", brand=brand, items=items)
+        return render_template("kidswear_brand.html", brand=brand, items=items,
+                               ratings=product_rating_map([item.id for item in items]))
     else:
         flash("Brand not found", "warning")
         return redirect(url_for('kidswear'))
@@ -556,7 +874,8 @@ def watches_brand(brand):
     # Show products for a specific watches brand
     items = Product.query.filter(db.func.lower(Product.category) == 'watches', Product.brand == brand).order_by(Product.id).all()
     if items:
-        return render_template("watches_brand.html", brand=brand, products=items)
+        return render_template("watches_brand.html", brand=brand, products=items,
+                               ratings=product_rating_map([item.id for item in items]))
     else:
         flash("Brand not found", "warning")
         return redirect(url_for('watches'))
@@ -565,7 +884,10 @@ def watches_brand(brand):
 def inject_user():
     return dict(
         user_name=session.get("user_name", "Guest"),
-        user_role=session.get("user_role", "customer")
+        user_role=session.get("user_role", "customer"),
+        review_is_verified=review_is_verified,
+        return_eligibility=return_eligibility,
+        requested_returns_count=ReturnRequest.query.filter_by(status='Requested').count()
     )
 
 @app.route('/my-orders')
@@ -574,7 +896,93 @@ def my_orders():
         flash("Please log in to view orders.", "warning")
         return redirect(url_for('login'))
     orders = Order.query.filter_by(user_id=session['user_id']).order_by(Order.id.desc()).all()
-    return render_template("my_orders.html", orders=orders)
+    return_requests = {order.id: active_return_request(order.id) for order in orders}
+    latest_return_requests = {
+        order.id: ReturnRequest.query.filter_by(order_id=order.id).order_by(
+            ReturnRequest.created_at.desc()
+        ).first()
+        for order in orders
+    }
+    return_photos = {
+        order.id: [
+            photo for return_request in order.return_requests
+            for photo in return_request.photos
+        ]
+        for order in orders
+    }
+    return render_template(
+        "my_orders.html", orders=orders, return_requests=return_requests,
+        latest_return_requests=latest_return_requests, return_photos=return_photos
+    )
+
+@app.route('/orders/<int:order_id>/return', methods=['POST'])
+def create_return_request(order_id):
+    if 'user_id' not in session:
+        return render_template('admin_403.html'), 403
+    order = Order.query.get_or_404(order_id)
+    if order.user_id != session['user_id']:
+        return render_template('admin_403.html'), 403
+    if not return_eligibility(order):
+        flash("This order is not eligible for a return.", "danger")
+        return redirect(url_for('my_orders'))
+    if active_return_request(order.id):
+        flash("This order already has an active return request.", "warning")
+        return redirect(url_for('my_orders'))
+    reason = request.form.get('reason', '').strip()
+    details = request.form.get('details', '').strip()
+    photos = [photo for photo in request.files.getlist('photos') if photo and photo.filename]
+    if len(photos) > RETURN_PHOTO_MAX_COUNT:
+        flash("You can attach up to 3 photos.", "warning")
+        return redirect(url_for('my_orders'))
+    if reason in ('defective/damaged', 'wrong item') and not photos:
+        flash("At least one photo is required for defective/damaged or wrong item returns.", "warning")
+        return redirect(url_for('my_orders'))
+    if reason not in RETURN_REASONS:
+        flash("Please select a valid return reason.", "warning")
+        return redirect(url_for('my_orders'))
+    if len(details) > 1000:
+        flash("Return details must be 1000 characters or fewer.", "warning")
+        return redirect(url_for('my_orders'))
+    processed_photos = []
+    try:
+        processed_photos = [process_return_photo(photo) for photo in photos]
+    except ValueError as exc:
+        flash(str(exc), "warning")
+        return redirect(url_for('my_orders'))
+    return_request = ReturnRequest(
+        order_id=order.id, user_id=session['user_id'],
+        reason=reason, details=details or None
+    )
+    db.session.add(return_request)
+    db.session.flush()
+    for data, content_type in processed_photos:
+        db.session.add(ReturnPhoto(
+            return_request_id=return_request.id,
+            content_type=content_type,
+            data=data,
+            byte_size=len(data)
+        ))
+    db.session.commit()
+    flash("Your return request has been submitted.", "success")
+    return redirect(url_for('my_orders'))
+
+@app.route('/returns/<int:return_id>/photos/<int:photo_id>')
+def serve_return_photo(return_id, photo_id):
+    if 'user_id' not in session:
+        abort(404)
+    return_request = ReturnRequest.query.filter_by(id=return_id).first()
+    if not return_request or not return_photo_access_allowed(return_request):
+        abort(404)
+    photo = ReturnPhoto.query.filter_by(
+        id=photo_id, return_request_id=return_request.id
+    ).first()
+    if not photo:
+        abort(404)
+    return send_file(
+        io.BytesIO(photo.data),
+        mimetype=photo.content_type,
+        download_name=f"return-{return_id}-photo-{photo.id}.jpg"
+    )
 
 @app.route('/orders/<int:order_id>/cancel', methods=['POST'])
 def cancel_order(order_id):
@@ -619,6 +1027,8 @@ def update_order_status(order_id):
     valid_statuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
     if new_status in valid_statuses:
         order.status = new_status
+        if new_status == 'Delivered' and not order.delivered_at:
+            order.delivered_at = now_ist()
         history = list(order.status_history or [])
         history.append({
             'status': new_status,
@@ -757,6 +1167,8 @@ def staff_update_order_status(order_id):
     valid_statuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
     if new_status in valid_statuses:
         order.status = new_status
+        if new_status == 'Delivered' and not order.delivered_at:
+            order.delivered_at = now_ist()
         history = list(order.status_history or [])
         updater = session.get('user_name', 'Staff')
         history.append({
@@ -770,6 +1182,147 @@ def staff_update_order_status(order_id):
     else:
         flash("Invalid order status selected.", "danger")
     return redirect(request.referrer or url_for('staff_orders'))
+
+@app.route('/staff/returns')
+@staff_required
+def staff_returns():
+    status = request.args.get('status', '').strip()
+    search = request.args.get('q', '').strip()
+    query = ReturnRequest.query.join(Order, ReturnRequest.order_id == Order.id).join(
+        User, ReturnRequest.user_id == User.id
+    )
+    if status in RETURN_STATUSES:
+        query = query.filter(ReturnRequest.status == status)
+    if search:
+        pattern = f'%{search}%'
+        query = query.filter(or_(
+            db.cast(Order.id, db.String).ilike(pattern),
+            User.name.ilike(pattern),
+            User.email.ilike(pattern),
+            Order.customer_name.ilike(pattern),
+            Order.customer_email.ilike(pattern)
+        ))
+    requested_first = case(
+        (ReturnRequest.status == 'Requested', 0),
+        else_=1
+    )
+    returns = query.order_by(
+        requested_first,
+        ReturnRequest.created_at.asc()
+    ).all()
+    return render_template(
+        'staff_returns.html', returns=returns, statuses=RETURN_STATUSES,
+        requested_count=ReturnRequest.query.filter_by(status='Requested').count(),
+        now=datetime.datetime.utcnow()
+    )
+
+@app.route('/staff/returns/<int:return_id>')
+@staff_required
+def staff_return_detail(return_id):
+    return_request = ReturnRequest.query.get_or_404(return_id)
+    return render_template(
+        'staff_return_detail.html',
+        return_request=return_request,
+        now=datetime.datetime.utcnow()
+    )
+
+@app.route('/staff/returns/<int:return_id>', methods=['POST'])
+@staff_required
+def update_return_request(return_id):
+    return_request = ReturnRequest.query.get_or_404(return_id)
+    new_status = request.form.get('status', '').strip()
+    staff_note = request.form.get('staff_note', '').strip()
+    if new_status not in RETURN_STATUSES:
+        flash("Invalid return status.", "danger")
+        return redirect(url_for('staff_returns'))
+    if new_status not in RETURN_STATUS_TRANSITIONS.get(return_request.status, set()):
+        flash("Return requests can only move forward through the workflow.", "warning")
+        return redirect(url_for('staff_returns'))
+    if len(staff_note) > 2000:
+        flash("Staff notes must be 2000 characters or fewer.", "warning")
+        return redirect(url_for('staff_returns'))
+    return_request.status = new_status
+    return_request.staff_note = staff_note or None
+    note_history = list(return_request.staff_note_history or [])
+    if staff_note:
+        note_history.append({
+            'note': staff_note,
+            'status': new_status,
+            'updated_by': session.get('user_name', 'Staff'),
+            'timestamp': datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')
+        })
+    return_request.staff_note_history = note_history
+    return_request.updated_at = datetime.datetime.utcnow()
+    db.session.commit()
+    flash(f"Return request #{return_request.id} updated.", "success")
+    return redirect(url_for('staff_returns'))
+
+@app.route('/staff/feedback')
+@staff_required
+def staff_feedback():
+    tab = request.args.get('tab', 'reviews')
+    review_page = max(request.args.get('review_page', 1, type=int), 1)
+    feedback_page = max(request.args.get('feedback_page', 1, type=int), 1)
+    rating_filter = request.args.get('rating', type=int)
+    product_filter = request.args.get('product', type=int)
+    search = request.args.get('q', '').strip()
+    review_query = ProductReview.query.join(Product).join(User)
+    if rating_filter in range(1, 6):
+        review_query = review_query.filter(ProductReview.rating == rating_filter)
+    if product_filter:
+        review_query = review_query.filter(ProductReview.product_id == product_filter)
+    if search:
+        pattern = f'%{search}%'
+        review_query = review_query.filter(or_(
+            Product.name.ilike(pattern), User.name.ilike(pattern),
+            User.email.ilike(pattern), ProductReview.comment.ilike(pattern)
+        ))
+    reviews = review_query.order_by(ProductReview.created_at.desc()).paginate(
+        page=review_page, per_page=20, error_out=False
+    )
+    thirty_days_ago = datetime.datetime.utcnow() - datetime.timedelta(days=30)
+    total_reviews = ProductReview.query.count()
+    overall_average = db.session.query(db.func.avg(ProductReview.rating)).scalar()
+    recent_low_reviews = ProductReview.query.filter(
+        ProductReview.rating <= 2, ProductReview.created_at >= thirty_days_ago
+    ).count()
+    feedback_query = Feedback.query
+    feedback_search = request.args.get('feedback_q', '').strip()
+    if feedback_search:
+        pattern = f'%{feedback_search}%'
+        feedback_query = feedback_query.filter(or_(
+            Feedback.name.ilike(pattern), Feedback.email.ilike(pattern),
+            Feedback.message.ilike(pattern)
+        ))
+    feedback_entries = feedback_query.order_by(Feedback.created_at.desc()).paginate(
+        page=feedback_page, per_page=20, error_out=False
+    )
+    return render_template(
+        'staff_feedback.html', tab=tab, reviews=reviews,
+        feedback_entries=feedback_entries, products=Product.query.order_by(Product.name).all(),
+        total_reviews=total_reviews,
+        overall_average=round(float(overall_average), 1) if overall_average else 0,
+        recent_low_reviews=recent_low_reviews,
+        review_filters={'rating': rating_filter, 'product': product_filter, 'q': search}
+    )
+
+@app.route('/staff/feedback/reviews/<int:review_id>/visibility', methods=['POST'])
+@staff_required
+def toggle_review_visibility(review_id):
+    review = ProductReview.query.get_or_404(review_id)
+    review.is_visible = not review.is_visible
+    db.session.commit()
+    flash("Review visibility updated.", "success")
+    return redirect(request.referrer or url_for('staff_feedback'))
+
+@app.route('/staff/feedback/reviews/<int:review_id>/delete', methods=['POST'])
+@admin_required
+def delete_product_review(review_id):
+    review = ProductReview.query.get_or_404(review_id)
+    db.session.delete(review)
+    db.session.commit()
+    flash("Review permanently deleted.", "success")
+    return redirect(request.referrer or url_for('staff_feedback'))
 
 # --- PROPOSAL WORKFLOW (PRESERVED) ---
 

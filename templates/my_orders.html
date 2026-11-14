@@ -56,6 +56,20 @@
           {% else %}
           <button class="btn btn-sm btn-outline-secondary" disabled title="Order is {{ order.status }} and cannot be cancelled">Cancel</button>
           {% endif %}
+          {% set return_request = return_requests.get(order.id) %}
+          {% set latest_return_request = latest_return_requests.get(order.id) %}
+          {% if return_request %}
+            <div class="mt-2"><span class="badge bg-info text-dark">{{ return_request.status }}</span>
+            {% if return_request.staff_note %}<small class="d-block text-muted">{{ return_request.staff_note }}</small>{% endif %}</div>
+            {% if return_request.photos %}
+            <div class="d-flex gap-2 mt-2">{% for photo in return_request.photos %}<a href="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" target="_blank" rel="noopener"><img src="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" alt="Return photo {{ loop.index }}" width="64" height="64" class="rounded object-fit-cover"></a>{% endfor %}</div>
+            {% endif %}
+          {% elif order.status == 'Delivered' and return_eligibility(order) %}
+            {% if latest_return_request and latest_return_request.status == 'Rejected' %}<small class="d-block text-muted mt-2">Previous request rejected; you may submit a new request.</small>{% endif %}
+            <button type="button" class="btn btn-sm btn-outline-maroon mt-2" data-bs-toggle="modal" data-bs-target="#returnModal{{ order.id }}">Return</button>
+          {% elif order.status == 'Delivered' %}
+            <small class="d-block text-muted mt-2">Return window closed</small>
+          {% endif %}
         </td>
       </tr>
       
@@ -80,6 +94,38 @@
           </div>
         </div>
       </div>
+
+      {% if order.status == 'Delivered' and not return_requests.get(order.id) and return_eligibility(order) %}
+      <div class="modal fade" id="returnModal{{ order.id }}" tabindex="-1" aria-labelledby="returnModalLabel{{ order.id }}" aria-hidden="true">
+        <div class="modal-dialog">
+          <div class="modal-content">
+            <div class="modal-header bg-maroon text-white">
+              <h5 class="modal-title" id="returnModalLabel{{ order.id }}">Request return for Order #{{ order.id }}</h5>
+              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post" action="{{ url_for('create_return_request', order_id=order.id) }}" enctype="multipart/form-data">
+              <div class="modal-body">
+                <label for="reason{{ order.id }}" class="form-label">Reason</label>
+                <select id="reason{{ order.id }}" name="reason" class="form-select mb-3" required>
+                  <option value="">Select a reason</option>
+                  <option value="wrong size">Wrong size</option>
+                  <option value="defective/damaged">Defective or damaged</option>
+                  <option value="not as described">Not as described</option>
+                  <option value="wrong item">Wrong item</option>
+                  <option value="other">Other</option>
+                </select>
+                <label for="details{{ order.id }}" class="form-label">Details (optional)</label>
+                <textarea id="details{{ order.id }}" name="details" maxlength="1000" rows="4" class="form-control"></textarea>
+                <label for="photos{{ order.id }}" class="form-label mt-3">Photos (up to 3, max 5 MB each)</label>
+                <input id="photos{{ order.id }}" name="photos" type="file" class="form-control" accept="image/png,image/jpeg,image/webp" multiple>
+                <small class="text-muted">At least one photo is required for defective/damaged or wrong item returns.</small>
+              </div>
+              <div class="modal-footer"><button type="submit" class="btn btn-maroon">Submit return request</button></div>
+            </form>
+          </div>
+        </div>
+      </div>
+      {% endif %}
       
       {% endfor %}
     </tbody>
