@@ -9,6 +9,7 @@ html.intro-active body {
 
 .intro-overlay {
   --intro-maroon: #A80E34;
+  --intro-maroon-backdrop: rgba(168, 14, 52, 0.86);
   --intro-gold-primary: #F2BE5A;
   --intro-gold-deep: #EDB551;
   --intro-gold-highlight: #FBE0A0;
@@ -20,7 +21,9 @@ html.intro-active body {
   z-index: 200000;
   width: 100%;
   min-height: 100vh;
-  background-color: var(--intro-maroon);
+  background-color: var(--intro-maroon-backdrop);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   display: none;
   flex-direction: column;
   align-items: center;

@@ -166,7 +166,7 @@
 
     function markSeen() {
       try {
-        window.localStorage.setItem(STORAGE_KEY, '1');
+        window.sessionStorage.setItem(STORAGE_KEY, '1');
       } catch (e) {
         // Storage unavailable; intro will show for this page load only
       }
