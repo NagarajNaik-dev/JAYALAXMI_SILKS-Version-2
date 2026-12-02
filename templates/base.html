@@ -7,6 +7,42 @@
   <title>Jayalaxmi Silks</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
+  <!-- First-visit intro decision before first paint -->
+  <script>
+    (function () {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var forceIntro = params.get('intro') === '1';
+        var seen = false;
+        if (!forceIntro) {
+          try {
+            seen = window.localStorage.getItem('jayalaxmi_intro_seen_v1') === '1';
+          } catch (e) {
+            seen = false;
+          }
+        }
+        if (!seen) {
+          document.documentElement.classList.add('intro-active');
+        }
+      } catch (e) {
+        document.documentElement.classList.add('intro-active');
+      }
+    })();
+  </script>
+  <style>
+    .intro-overlay { display: none; }
+    html.intro-active, html.intro-active body { overflow: hidden !important; }
+    html.intro-active .intro-overlay { position: fixed; inset: 0; z-index: 200000; background-color: #A80E34; display: flex; }
+  </style>
+
+  <!-- Cormorant Garamond for intro loader -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet">
+
+  <!-- Intro loader stylesheet -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='intro_loader.css') }}">
+
   <!-- Bootstrap CSS -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 
@@ -52,6 +88,7 @@
 </head>
 
 <body>
+  {% include "partials/intro_loader.html" %}
 
   <!-- Festive Event Announcement Bar (Storefront only, dismissible in sessionStorage) -->
   {% if not request.path.startswith('/admin') and not request.path.startswith('/staff') and active_banner_event %}

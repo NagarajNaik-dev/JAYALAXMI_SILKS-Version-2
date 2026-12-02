@@ -1,0 +1,443 @@
+/* =========================================================================
+   JAYALAXMI SILKS FIRST-VISIT INTRO LOADER (SCOPED WITH .intro- PREFIX)
+   ========================================================================= */
+
+html.intro-active,
+html.intro-active body {
+  overflow: hidden !important;
+}
+
+.intro-overlay {
+  --intro-maroon: #A80E34;
+  --intro-gold-primary: #F2BE5A;
+  --intro-gold-deep: #EDB551;
+  --intro-gold-highlight: #FBE0A0;
+  --intro-gold-shadow: rgba(60, 0, 15, 0.28);
+  --intro-silk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: fixed;
+  inset: 0;
+  z-index: 200000;
+  width: 100%;
+  min-height: 100vh;
+  background-color: var(--intro-maroon);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem 1.25rem;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  opacity: 1;
+  transition: opacity 0.6s ease;
+  cursor: pointer;
+}
+
+html.intro-active .intro-overlay {
+  display: flex;
+}
+
+.intro-overlay.intro-fading-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.intro-brand-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 620px;
+  text-align: center;
+  background: transparent;
+  filter: drop-shadow(0 1px 3px var(--intro-gold-shadow));
+}
+
+/* Subtle continuous breathing golden glow once all 4 steps complete */
+.intro-overlay.intro-completed .intro-brand-lockup {
+  animation: intro-silkBreathe 4s ease-in-out infinite;
+}
+
+@keyframes intro-silkBreathe {
+  0%, 100% {
+    filter: drop-shadow(0 1px 3px rgba(90, 55, 10, 0.22))
+            drop-shadow(0 0 6px rgba(229, 178, 76, 0.14));
+  }
+  50% {
+    filter: drop-shadow(0 1px 4px rgba(90, 55, 10, 0.26))
+            drop-shadow(0 0 16px rgba(245, 208, 118, 0.38));
+  }
+}
+
+/* =========================================================================
+   STEP 1 (0.0s - 1.1s): CENTER DOT & SYMMETRICAL SCROLL BRACKETS
+   ========================================================================= */
+.intro-emblem-wrapper {
+  width: min(270px, 72vw);
+  height: auto;
+  transform: translateY(18px);
+  transition: transform 0.85s var(--intro-silk-ease);
+  will-change: transform;
+}
+
+/* Step 3: Emblem glides smoothly upward */
+.intro-overlay.intro-step-3 .intro-emblem-wrapper,
+.intro-overlay.intro-step-4 .intro-emblem-wrapper {
+  transform: translateY(0px);
+}
+
+#intro-emblem {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.intro-center-dot {
+  opacity: 0;
+  transform-origin: 150px 65px;
+  transform: scale(0.2);
+}
+
+.intro-center-spark {
+  opacity: 0;
+  transform-origin: 150px 65px;
+  transform: scale(0.3);
+}
+
+.intro-overlay.intro-playing .intro-center-dot {
+  animation: intro-dotReveal 0.52s var(--intro-silk-ease) 0.04s forwards;
+}
+
+.intro-overlay.intro-playing .intro-center-spark {
+  animation: intro-sparkPulse 0.75s ease-out 0.04s forwards;
+}
+
+@keyframes intro-dotReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  62% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes intro-sparkPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  35% {
+    opacity: 0.7;
+    transform: scale(2.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+
+.intro-scroll-path {
+  opacity: 0;
+}
+
+.intro-overlay.intro-playing .intro-scroll-path {
+  opacity: 1;
+  transition:
+    stroke-dashoffset 0.95s var(--intro-silk-ease) 0.14s,
+    opacity 0.18s ease 0.14s;
+}
+
+/* =========================================================================
+   STEP 2 (1.0s - 1.95s): EXACT 9-PETAL SYMMETRICAL FLORAL PALMETTE BLOOM
+   ========================================================================= */
+.intro-petal-anim {
+  opacity: 0;
+  transform-origin: 0px 0px;
+  transform: scale(0);
+}
+
+.intro-overlay.intro-playing .intro-petal-anim {
+  animation: intro-petalBloom 0.62s var(--intro-silk-ease) var(--intro-delay, 1.0s) forwards;
+}
+
+@keyframes intro-petalBloom {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.intro-flower-shimmer {
+  opacity: 0;
+  transform-origin: 150px 65px;
+  transform: scale(0.75);
+}
+
+.intro-overlay.intro-playing .intro-flower-shimmer {
+  animation: intro-flowerGlow 0.9s ease-out 1.2s forwards;
+}
+
+@keyframes intro-flowerGlow {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  45% {
+    opacity: 0.35;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+/* =========================================================================
+   STEP 3 (1.95s - 3.0s): BRAND TITLE — SOLID GOLD LEFT-TO-RIGHT REVEAL
+   ========================================================================= */
+.intro-brand-title-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 0.15rem;
+  padding: 0.15rem 0.55rem;
+}
+
+.intro-brand-title-clip {
+  display: inline-block;
+  clip-path: inset(0 100% 0 0);
+  will-change: clip-path;
+}
+
+.intro-overlay.intro-playing .intro-brand-title-clip {
+  animation: intro-revealLeftToRight 1.05s var(--intro-silk-ease) 1.95s forwards;
+}
+
+.intro-brand-title {
+  margin: 0;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 600;
+  font-size: clamp(2.4rem, 6vw, 4.1rem);
+  line-height: 1.12;
+  letter-spacing: 0.015em;
+  color: var(--intro-gold-primary);
+  opacity: 1;
+  visibility: visible;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(60, 0, 15, 0.25);
+}
+
+.intro-shimmer-track {
+  position: absolute;
+  top: 10%;
+  bottom: 10%;
+  left: 0;
+  right: 14px;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.intro-shimmer-track-tagline {
+  top: 12%;
+  bottom: 12%;
+}
+
+.intro-title-shimmer-bar {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 248, 214, 0.92) 0%,
+    rgba(229, 178, 76, 0.5) 40%,
+    transparent 76%
+  );
+  background-size: 22px 100%;
+  background-position: left center;
+  background-repeat: no-repeat;
+  filter: blur(2px);
+  will-change: transform, opacity;
+}
+
+.intro-overlay.intro-playing .intro-title-shimmer-bar {
+  animation: intro-shimmerSweepLTR 1.05s var(--intro-silk-ease) 1.95s forwards;
+}
+
+/* =========================================================================
+   STEP 4 (2.95s - 4.1s): DIVIDER & TAGLINE — LEFT-TO-RIGHT REVEAL
+   ========================================================================= */
+.intro-golden-divider {
+  width: min(230px, 58vw);
+  height: 1.5px;
+  margin: 0.55rem auto 0.72rem;
+  background: linear-gradient(
+    90deg,
+    rgba(217, 161, 59, 0.2) 0%,
+    #E5B24C 48%,
+    #F5D076 80%,
+    rgba(217, 161, 59, 0.12) 100%
+  );
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.intro-overlay.intro-playing .intro-golden-divider {
+  animation: intro-dividerDrawLTR 0.55s var(--intro-silk-ease) 2.95s forwards;
+}
+
+@keyframes intro-dividerDrawLTR {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.25;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.intro-brand-tagline-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.1rem 0.45rem;
+}
+
+.intro-brand-tagline-clip {
+  display: inline-block;
+  clip-path: inset(0 100% 0 0);
+  will-change: clip-path;
+}
+
+.intro-overlay.intro-playing .intro-brand-tagline-clip {
+  animation: intro-revealLeftToRight 0.95s var(--intro-silk-ease) 3.15s forwards;
+}
+
+.intro-brand-tagline {
+  margin: 0;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-weight: 600;
+  font-size: clamp(0.95rem, 1.8vw, 1.22rem);
+  letter-spacing: 0.18em;
+  color: var(--intro-gold-deep);
+  opacity: 1;
+  visibility: visible;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(60, 0, 15, 0.2);
+}
+
+.intro-tagline-shimmer-bar {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 248, 214, 0.88) 0%,
+    rgba(229, 178, 76, 0.42) 42%,
+    transparent 76%
+  );
+  background-size: 16px 100%;
+  background-position: left center;
+  background-repeat: no-repeat;
+  filter: blur(1.5px);
+  will-change: transform, opacity;
+}
+
+.intro-overlay.intro-playing .intro-tagline-shimmer-bar {
+  animation: intro-shimmerSweepLTR 0.95s var(--intro-silk-ease) 3.15s forwards;
+}
+
+/* Shared Left-to-Right Keyframes */
+@keyframes intro-revealLeftToRight {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(0 0% 0 0);
+  }
+}
+
+@keyframes intro-shimmerSweepLTR {
+  0% {
+    transform: translateX(0%);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateX(calc(100% - 22px));
+    opacity: 0;
+  }
+}
+
+/* =========================================================================
+   REDUCED MOTION: STATIC FINAL LOCKUP
+   ========================================================================= */
+.intro-overlay.intro-reduced-motion .intro-emblem-wrapper {
+  transform: translateY(0);
+  transition: none;
+}
+
+.intro-overlay.intro-reduced-motion .intro-center-dot {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.intro-overlay.intro-reduced-motion .intro-scroll-path {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition: none;
+}
+
+.intro-overlay.intro-reduced-motion .intro-petal-anim {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.intro-overlay.intro-reduced-motion .intro-brand-title-clip,
+.intro-overlay.intro-reduced-motion .intro-brand-tagline-clip {
+  clip-path: inset(0 0% 0 0);
+}
+
+.intro-overlay.intro-reduced-motion .intro-golden-divider {
+  transform: scaleX(1);
+  opacity: 1;
+}
+
+.intro-overlay.intro-reduced-motion .intro-title-shimmer-bar,
+.intro-overlay.intro-reduced-motion .intro-tagline-shimmer-bar,
+.intro-overlay.intro-reduced-motion .intro-center-spark,
+.intro-overlay.intro-reduced-motion .intro-flower-shimmer {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-overlay.intro-completed .intro-brand-lockup {
+    animation: none;
+  }
+}

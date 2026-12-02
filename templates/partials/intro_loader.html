@@ -1,0 +1,268 @@
+<div id="introOverlay" class="intro-overlay" role="status" aria-label="Jayalaxmi Silks loading">
+  <div class="intro-brand-lockup">
+    <!-- Exact Jayalaxmi Silks Emblem SVG (viewBox 0 0 300 130) -->
+    <div class="intro-emblem-wrapper">
+      <svg
+        id="intro-emblem"
+        viewBox="0 0 300 130"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <defs>
+          <!-- Luminous Antique Gold Gradient -->
+          <linearGradient id="intro-satinGold" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#F8D98E" />
+            <stop offset="45%" stop-color="#F2BE5A" />
+            <stop offset="100%" stop-color="#E9B04A" />
+          </linearGradient>
+
+          <!-- Petal Gold Gradient -->
+          <linearGradient id="intro-petalGold" x1="0%" y1="50%" x2="100%" y2="50%">
+            <stop offset="0%" stop-color="#E9B04A" />
+            <stop offset="55%" stop-color="#F2BE5A" />
+            <stop offset="100%" stop-color="#F8D98E" />
+          </linearGradient>
+
+          <!-- Soft Golden Spark Radial -->
+          <radialGradient id="intro-sparkGrad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#FFF7D6" stop-opacity="0.92" />
+            <stop offset="50%" stop-color="#F2BE5A" stop-opacity="0.4" />
+            <stop offset="100%" stop-color="#E9B04A" stop-opacity="0" />
+          </radialGradient>
+
+          <!-- Right Bracket Split into Upper & Lower Halves from Vertical Spine (162, 65) -->
+          <path
+            id="intro-scrollTopHalf"
+            d="M 162 65 C 162 42, 160 22, 174 18 C 186 15, 206 16, 211 21 C 214 24, 211 29, 206 28 C 203 27.5, 203 24, 205.5 23.5"
+          />
+          <path
+            id="intro-scrollBottomHalf"
+            d="M 162 65 C 162 88, 160 108, 174 112 C 186 115, 206 114, 211 109 C 214 106, 211 101, 206 102 C 203 102.5, 203 106, 205.5 106.5"
+          />
+
+          <!-- 9-Petal Palmette Shapes -->
+          <path id="intro-petalVert" d="M 5 0 C 12 -5.5, 29 -8.8, 36.5 -4.2 C 39.5 -2.2, 39.5 2.2, 36.5 4.2 C 29 8.8, 12 5.5, 5 0 Z" />
+          <path id="intro-petalInner" d="M 5 0 C 9.5 -3.6, 17.5 -5.4, 22 -2.4 C 23.8 -1.2, 23.8 1.2, 22 2.4 C 17.5 5.4, 9.5 3.6, 5 0 Z" />
+          <path id="intro-petalOuterMed" d="M 5 0 C 11 -4.4, 23 -6.8, 29 -3.1 C 31.4 -1.6, 31.4 1.6, 29 3.1 C 23 6.8, 11 4.4, 5 0 Z" />
+          <path id="intro-petalSlender" d="M 5.5 0 C 14 -3.1, 29 -4.5, 38 -1.8 C 40.2 -1.0, 40.2 1.0, 38 1.8 C 29 4.5, 14 3.1, 5.5 0 Z" />
+          <path id="intro-petalMainHoriz" d="M 5.5 0 C 16 -5.2, 42 -8.2, 53 -3.8 C 56.8 -2.1, 56.8 2.1, 53 3.8 C 42 8.2, 16 5.2, 5.5 0 Z" />
+        </defs>
+
+        <!-- Subtle Shimmer Aura during Step 2 Bloom -->
+        <circle class="intro-flower-shimmer" cx="150" cy="65" r="54" fill="url(#intro-sparkGrad)" />
+
+        <!-- STEP 1A: Center Spark & Solid Gold Dot at (150, 65) r=4.2 -->
+        <circle class="intro-center-spark" cx="150" cy="65" r="12" fill="url(#intro-sparkGrad)" />
+        <circle class="intro-center-dot" cx="150" cy="65" r="4.2" fill="url(#intro-satinGold)" />
+
+        <!-- STEP 1B: Symmetrical Left & Right Scroll Brackets -->
+        <g fill="none" stroke="url(#intro-satinGold)" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Right Bracket -->
+          <use href="#intro-scrollTopHalf" class="intro-scroll-path" />
+          <use href="#intro-scrollBottomHalf" class="intro-scroll-path" />
+
+          <!-- Left Bracket (Exact horizontal mirror around x=150) -->
+          <g transform="translate(300, 0) scale(-1, 1)">
+            <use href="#intro-scrollTopHalf" class="intro-scroll-path" />
+            <use href="#intro-scrollBottomHalf" class="intro-scroll-path" />
+          </g>
+        </g>
+
+        <!-- STEP 2: 9-Petal Symmetrical Floral Palmettes -->
+        <!-- Right Flower radiating from (192, 65) -->
+        <g transform="translate(192, 65)" fill="url(#intro-petalGold)">
+          <g transform="rotate(-140)"><use href="#intro-petalInner" class="intro-petal-anim" style="--intro-delay: 1.00s" /></g>
+          <g transform="rotate(140)"><use href="#intro-petalInner" class="intro-petal-anim" style="--intro-delay: 1.00s" /></g>
+
+          <g transform="rotate(-90)"><use href="#intro-petalVert" class="intro-petal-anim" style="--intro-delay: 1.10s" /></g>
+          <g transform="rotate(90)"><use href="#intro-petalVert" class="intro-petal-anim" style="--intro-delay: 1.10s" /></g>
+
+          <g transform="rotate(-48)"><use href="#intro-petalOuterMed" class="intro-petal-anim" style="--intro-delay: 1.20s" /></g>
+          <g transform="rotate(48)"><use href="#intro-petalOuterMed" class="intro-petal-anim" style="--intro-delay: 1.20s" /></g>
+
+          <g transform="rotate(-22)"><use href="#intro-petalSlender" class="intro-petal-anim" style="--intro-delay: 1.30s" /></g>
+          <g transform="rotate(22)"><use href="#intro-petalSlender" class="intro-petal-anim" style="--intro-delay: 1.30s" /></g>
+
+          <g transform="rotate(0)"><use href="#intro-petalMainHoriz" class="intro-petal-anim" style="--intro-delay: 1.40s" /></g>
+        </g>
+
+        <!-- Left Flower (Exact horizontal mirror around x=150, radiating from 108, 65) -->
+        <g transform="translate(300, 0) scale(-1, 1)">
+          <g transform="translate(192, 65)" fill="url(#intro-petalGold)">
+            <g transform="rotate(-140)"><use href="#intro-petalInner" class="intro-petal-anim" style="--intro-delay: 1.00s" /></g>
+            <g transform="rotate(140)"><use href="#intro-petalInner" class="intro-petal-anim" style="--intro-delay: 1.00s" /></g>
+
+            <g transform="rotate(-90)"><use href="#intro-petalVert" class="intro-petal-anim" style="--intro-delay: 1.10s" /></g>
+            <g transform="rotate(90)"><use href="#intro-petalVert" class="intro-petal-anim" style="--intro-delay: 1.10s" /></g>
+
+            <g transform="rotate(-48)"><use href="#intro-petalOuterMed" class="intro-petal-anim" style="--intro-delay: 1.20s" /></g>
+            <g transform="rotate(48)"><use href="#intro-petalOuterMed" class="intro-petal-anim" style="--intro-delay: 1.20s" /></g>
+
+            <g transform="rotate(-22)"><use href="#intro-petalSlender" class="intro-petal-anim" style="--intro-delay: 1.30s" /></g>
+            <g transform="rotate(22)"><use href="#intro-petalSlender" class="intro-petal-anim" style="--intro-delay: 1.30s" /></g>
+
+            <g transform="rotate(0)"><use href="#intro-petalMainHoriz" class="intro-petal-anim" style="--intro-delay: 1.40s" /></g>
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <!-- STEP 3: Brand Title (Solid Gold Left-to-Right Reveal) -->
+    <div class="intro-brand-title-stage">
+      <div class="intro-brand-title-clip">
+        <h1 class="intro-brand-title">Jayalaxmi Silks</h1>
+      </div>
+      <div class="intro-shimmer-track" aria-hidden="true">
+        <div class="intro-title-shimmer-bar"></div>
+      </div>
+    </div>
+
+    <!-- STEP 4: Left-to-Right Golden Divider & Tagline -->
+    <div class="intro-golden-divider" aria-hidden="true"></div>
+    <div class="intro-brand-tagline-stage">
+      <div class="intro-brand-tagline-clip">
+        <p class="intro-brand-tagline">Elegance in Every Thread</p>
+      </div>
+      <div class="intro-shimmer-track intro-shimmer-track-tagline" aria-hidden="true">
+        <div class="intro-tagline-shimmer-bar"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    'use strict';
+
+    var STORAGE_KEY = 'jayalaxmi_intro_seen_v1';
+    var overlay = document.getElementById('introOverlay');
+    if (!overlay) return;
+
+    if (!document.documentElement.classList.contains('intro-active')) {
+      overlay.remove();
+      return;
+    }
+
+    var scrollTopDef = document.getElementById('intro-scrollTopHalf');
+    var scrollBottomDef = document.getElementById('intro-scrollBottomHalf');
+    var scrollUses = overlay.querySelectorAll('.intro-scroll-path');
+
+    var timers = [];
+    var isClosing = false;
+    var isCleanedUp = false;
+
+    function later(fn, ms) {
+      var id = setTimeout(fn, ms);
+      timers.push(id);
+      return id;
+    }
+
+    function clearAllTimers() {
+      for (var i = 0; i < timers.length; i++) {
+        clearTimeout(timers[i]);
+      }
+      timers = [];
+    }
+
+    function markSeen() {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, '1');
+      } catch (e) {
+        // Storage unavailable; intro will show for this page load only
+      }
+    }
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        finishAndFadeOut();
+      }
+    }
+
+    function cleanupAndRemove() {
+      if (isCleanedUp) return;
+      isCleanedUp = true;
+      clearAllTimers();
+      overlay.removeEventListener('click', finishAndFadeOut);
+      document.removeEventListener('keydown', onKeyDown);
+      document.documentElement.classList.remove('intro-active');
+      if (overlay.parentNode) {
+        overlay.parentNode.removeChild(overlay);
+      }
+    }
+
+    function finishAndFadeOut() {
+      if (isClosing) return;
+      isClosing = true;
+      clearAllTimers();
+      overlay.removeEventListener('click', finishAndFadeOut);
+      document.removeEventListener('keydown', onKeyDown);
+
+      markSeen();
+      overlay.setAttribute('aria-hidden', 'true');
+      overlay.removeAttribute('role');
+      overlay.classList.add('intro-fading-out');
+
+      later(cleanupAndRemove, 620);
+    }
+
+    function prepareStrokeLengths() {
+      if (!scrollTopDef || !scrollBottomDef) return;
+      var topLen = scrollTopDef.getTotalLength();
+      var botLen = scrollBottomDef.getTotalLength();
+      scrollUses.forEach(function (el) {
+        var href = el.getAttribute('href') || el.getAttribute('xlink:href');
+        var len = href === '#intro-scrollTopHalf' ? topLen : botLen;
+        el.style.transition = 'none';
+        el.style.strokeDasharray = String(len);
+        el.style.strokeDashoffset = String(len);
+      });
+    }
+
+    function waitForFonts() {
+      if (!document.fonts || !document.fonts.ready) {
+        return Promise.resolve();
+      }
+      return Promise.race([
+        document.fonts.ready.catch(function () {}),
+        new Promise(function (resolve) {
+          later(resolve, 1500);
+        })
+      ]);
+    }
+
+    function startSequence() {
+      if (isClosing) return;
+
+      var prefersReduced =
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (prefersReduced) {
+        overlay.classList.add('intro-reduced-motion');
+        later(finishAndFadeOut, 1000);
+        return;
+      }
+
+      prepareStrokeLengths();
+      void overlay.offsetWidth;
+
+      overlay.classList.add('intro-playing');
+      requestAnimationFrame(function () {
+        scrollUses.forEach(function (el) {
+          el.style.transition = '';
+          el.style.strokeDashoffset = '0';
+        });
+      });
+
+      later(function () { overlay.classList.add('intro-step-3'); }, 1950);
+      later(function () { overlay.classList.add('intro-step-4'); }, 2950);
+      later(function () { overlay.classList.add('intro-completed'); }, 4150);
+      later(finishAndFadeOut, 4950);
+    }
+
+    overlay.addEventListener('click', finishAndFadeOut);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pagehide', cleanupAndRemove, { once: true });
+
+    waitForFonts().then(startSequence);
+  })();
+</script>
