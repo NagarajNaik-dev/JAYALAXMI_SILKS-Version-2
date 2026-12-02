@@ -13,7 +13,7 @@
     <p class="text-muted mb-4">Category: {{ product.category }} {% if product.sub_category %} - {{ product.sub_category }} {% endif %}</p>
     <p class="small text-muted"><span class="text-gold">7-day easy returns</span> · <a href="{{ url_for('return_policy') }}">View return policy</a></p>
 
-    <form method="post" action="{{ url_for('add_to_cart', pid=product.id) }}" id="addToCartForm">
+    <form method="post" action="{{ url_for('add_to_cart', pid=product.id) }}" id="addToCartForm" data-needs-sizing="{{ 'true' if needs_sizing else 'false' }}">
       
       {% if needs_sizing %}
       <div class="mb-4">
@@ -99,7 +99,7 @@
 <script>
 document.addEventListener('DOMContentLoaded', function() {
   const form = document.getElementById('addToCartForm');
-  const needsSizing = {{ needs_sizing | lower }};
+  const needsSizing = form && form.dataset.needsSizing === 'true';
   const validationMsg = document.getElementById('sizeValidationMsg');
 
   if(needsSizing) {
