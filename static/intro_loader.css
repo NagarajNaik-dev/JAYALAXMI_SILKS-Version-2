@@ -22,8 +22,8 @@ html.intro-active body {
   width: 100%;
   min-height: 100vh;
   background-color: var(--intro-maroon-backdrop);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
   display: none;
   flex-direction: column;
   align-items: center;
