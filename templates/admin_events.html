@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container py-4">
+  <!-- Header & Navigation -->
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+    <div>
+      <nav aria-label="breadcrumb">
+        <ol class="breadcrumb mb-1">
+          <li class="breadcrumb-item"><a href="{{ url_for('admin_dashboard') if user_role == 'admin' else url_for('staff_dashboard') }}" class="text-maroon">Dashboard</a></li>
+          <li class="breadcrumb-item active" aria-current="page">Festive Events</li>
+        </ol>
+      </nav>
+      <h2 class="text-maroon fw-bold mb-0">
+        <i class="bi bi-calendar-event me-2"></i>Festive Events &amp; Offers
+      </h2>
+      <p class="text-muted small mb-0">Manage seasonal promotions, store banners, and festive web discounts.</p>
+    </div>
+    <div class="d-flex gap-2">
+      {% if user_role == 'admin' %}
+        <a href="{{ url_for('admin_event_new') }}" class="btn btn-gold btn-sm">
+          <i class="bi bi-plus-circle me-1"></i>Create Event
+        </a>
+      {% else %}
+        <span class="badge bg-secondary align-self-center py-2 px-3">
+          <i class="bi bi-eye me-1"></i>Read-Only Staff View
+        </span>
+      {% endif %}
+      <a href="{{ url_for('admin_dashboard') if user_role == 'admin' else url_for('staff_dashboard') }}" class="btn btn-outline-maroon btn-sm">
+        Back to Dashboard
+      </a>
+    </div>
+  </div>
+
+  <!-- Events List Table -->
+  {% if events and events|length > 0 %}
+    <div class="card premium-card border-0 shadow-sm overflow-hidden mb-4">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-maroon text-white">
+            <tr>
+              <th scope="col" style="width: 50px;">#</th>
+              <th scope="col">Event Details</th>
+              <th scope="col">Theme</th>
+              <th scope="col">Duration (IST)</th>
+              <th scope="col">Discount</th>
+              <th scope="col">Priority</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ev in events %}
+              {% set is_live = ev.is_active_at(now_ist()) %}
+              <tr>
+                <td class="text-muted small">#{{ ev.id }}</td>
+                <td>
+                  <div class="fw-bold text-maroon">{{ ev.name }}</div>
+                  <small class="text-muted d-block text-truncate" style="max-width: 250px;">
+                    {{ ev.headline or 'No headline set' }}
+                  </small>
+                  {% if ev.repeat_yearly %}
+                    <span class="badge bg-light text-dark border small mt-1">
+                      <i class="bi bi-arrow-repeat me-1 text-primary"></i>Repeats Yearly
+                    </span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="badge bg-light text-dark border d-inline-flex align-items-center gap-1">
+                    {% set theme = ev.theme %}
+                    {% include "partials/event_icons.html" %}
+                    <span class="text-capitalize">{{ ev.theme }}</span>
+                  </span>
+                </td>
+                <td>
+                  {% if ev.starts_on and ev.ends_on %}
+                    <div class="small fw-semibold">{{ ev.starts_on.strftime('%b %d, %Y') if not ev.repeat_yearly else ev.starts_on.strftime('%b %d') }} &rarr; {{ ev.ends_on.strftime('%b %d, %Y') if not ev.repeat_yearly else ev.ends_on.strftime('%b %d') }}</div>
+                    {% if ev.festival_date %}
+                      <small class="text-muted d-block">Festival: {{ ev.festival_date.strftime('%b %d') }}</small>
+                    {% endif %}
+                  {% else %}
+                    <span class="text-muted small fst-italic">Dates not set (Draft)</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if ev.web_discount_percent > 0 %}
+                    <span class="badge bg-gold text-dark fw-bold">{{ ev.web_discount_percent|int }}% OFF</span>
+                  {% else %}
+                    <span class="text-muted small">0% (Banner only)</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="badge bg-light text-dark border">{{ ev.priority }}</span>
+                </td>
+                <td>
+                  {% if not ev.is_active %}
+                    <span class="badge bg-secondary">Inactive</span>
+                  {% elif is_live %}
+                    <span class="badge bg-success">
+                      <i class="bi bi-broadcast me-1"></i>Live Now
+                    </span>
+                  {% elif ev.starts_on and ev.starts_on > now_ist().date() %}
+                    <span class="badge bg-info text-dark">Upcoming</span>
+                  {% else %}
+                    <span class="badge bg-warning text-dark">Expired</span>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  <div class="btn-group btn-group-sm">
+                    <!-- Products Picker Link -->
+                    <a href="{{ url_for('admin_event_products', event_id=ev.id) }}" class="btn btn-outline-primary" title="Manage Eligible Products">
+                      <i class="bi bi-box-seam me-1"></i>Products ({{ ev.products.count() }})
+                    </a>
+
+                    {% if user_role == 'admin' %}
+                      <!-- Toggle Activation -->
+                      <form method="post" action="{{ url_for('admin_event_toggle', event_id=ev.id) }}" class="d-inline">
+                        <button type="submit" class="btn {{ 'btn-outline-warning' if ev.is_active else 'btn-outline-success' }}" 
+                                title="{{ 'Deactivate event' if ev.is_active else 'Activate event' }}"
+                                {% if not ev.is_active and (not ev.starts_on or not ev.ends_on) %}disabled title="Cannot activate: missing dates"{% endif %}>
+                          <i class="bi {{ 'bi-pause-fill' if ev.is_active else 'bi-play-fill' }}"></i>
+                          {{ 'Pause' if ev.is_active else 'Activate' }}
+                        </button>
+                      </form>
+
+                      <!-- Edit Event -->
+                      <a href="{{ url_for('admin_event_edit', event_id=ev.id) }}" class="btn btn-outline-secondary" title="Edit Event Details">
+                        <i class="bi bi-pencil-fill"></i>
+                      </a>
+
+                      <!-- Duplicate for Next Year -->
+                      <form method="post" action="{{ url_for('admin_event_duplicate', event_id=ev.id) }}" class="d-inline" onsubmit="return confirm('Duplicate this event for next year as an inactive draft?');">
+                        <button type="submit" class="btn btn-outline-info" title="Duplicate for Next Year">
+                          <i class="bi bi-copy"></i>
+                        </button>
+                      </form>
+
+                      <!-- Delete Event -->
+                      <form method="post" action="{{ url_for('admin_event_delete', event_id=ev.id) }}" class="d-inline" onsubmit="return confirm('Are you sure you want to delete this event? This action cannot be undone.');">
+                        <button type="submit" class="btn btn-outline-danger" title="Delete Event">
+                          <i class="bi bi-trash-fill"></i>
+                        </button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% else %}
+    <div class="card p-5 text-center shadow-sm border-0">
+      <i class="bi bi-calendar-x fs-1 text-muted mb-3"></i>
+      <h4 class="text-maroon">No Festive Events Found</h4>
+      <p class="text-muted mb-4">Run the seed script or click below to create your first seasonal promotional event.</p>
+      {% if user_role == 'admin' %}
+        <a href="{{ url_for('admin_event_new') }}" class="btn btn-maroon btn-sm mx-auto">
+          <i class="bi bi-plus-circle me-1"></i>Create First Event
+        </a>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

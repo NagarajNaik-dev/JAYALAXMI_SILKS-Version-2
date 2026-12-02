@@ -133,3 +133,57 @@ class Product(db.Model):
             "img": self.img,
             "is_premium": self.is_premium
         }
+
+# Event and EventProduct models for festive seasons and promotional discounts
+class Event(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    event_type = db.Column(db.String(20), nullable=False, default='festival') # festival, season
+    theme = db.Column(db.String(30), nullable=False, default='generic') # diwali, dasara, monsoon, generic
+    headline = db.Column(db.String(200), nullable=True)
+    subtext = db.Column(db.String(500), nullable=True)
+    starts_on = db.Column(db.Date, nullable=True)
+    ends_on = db.Column(db.Date, nullable=True)
+    festival_date = db.Column(db.Date, nullable=True)
+    repeat_yearly = db.Column(db.Boolean, default=False, nullable=False)
+    priority = db.Column(db.Integer, default=0, nullable=False)
+    web_discount_percent = db.Column(db.Float, default=0.0, nullable=False)
+    store_offer_text = db.Column(db.String(200), nullable=True)
+    is_active = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    products = db.relationship('EventProduct', backref='event', lazy='dynamic', cascade='all, delete-orphan')
+
+    def is_active_at(self, when_ist):
+        if not self.is_active or not self.starts_on or not self.ends_on:
+            return False
+        if hasattr(when_ist, 'date'):
+            current_date = when_ist.date()
+        else:
+            current_date = when_ist
+
+        if not self.repeat_yearly:
+            return self.starts_on <= current_date <= self.ends_on
+
+        # Repeat yearly: match month and day every year, including ranges crossing new year
+        s_m, s_d = self.starts_on.month, self.starts_on.day
+        e_m, e_d = self.ends_on.month, self.ends_on.day
+        c_m, c_d = current_date.month, current_date.day
+
+        if (s_m, s_d) <= (e_m, e_d):
+            return (s_m, s_d) <= (c_m, c_d) <= (e_m, e_d)
+        else:
+            return (c_m, c_d) >= (s_m, s_d) or (c_m, c_d) <= (e_m, e_d)
+
+
+class EventProduct(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.Integer, db.ForeignKey('event.id'), nullable=False, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False, index=True)
+
+    product = db.relationship('Product', backref=db.backref('event_links', lazy='dynamic'))
+
+    __table_args__ = (
+        UniqueConstraint('event_id', 'product_id', name='uq_event_product'),
+    )

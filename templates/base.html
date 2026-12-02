@@ -53,6 +53,49 @@
 
 <body>
 
+  <!-- Festive Event Announcement Bar (Storefront only, dismissible in sessionStorage) -->
+  {% if not request.path.startswith('/admin') and not request.path.startswith('/staff') and active_banner_event %}
+  {% set banner_event = active_banner_event %}
+  <div id="eventAnnouncementBar" class="event-announcement-bar event-theme-{{ banner_event.theme }}" style="display: none;" data-event-id="{{ banner_event.id }}">
+    <div class="container d-flex justify-content-between align-items-center py-2 px-3">
+      <div class="d-flex align-items-center gap-2 flex-grow-1 justify-content-center text-center flex-wrap">
+        <span class="event-icon">
+          {% include "partials/event_icons.html" %}
+        </span>
+        <span class="fw-semibold">{{ banner_event.headline or banner_event.name }}</span>
+        {% if banner_event.web_discount_percent > 0 %}
+          <span class="badge bg-warning text-dark fw-bold">Up to {{ banner_event.web_discount_percent|int }}% OFF</span>
+        {% endif %}
+        {% if banner_event.store_offer_text %}
+          <span class="d-none d-md-inline text-white-50">|</span>
+          <span class="d-none d-md-inline small opacity-75">{{ banner_event.store_offer_text }}</span>
+        {% endif %}
+        <a href="{{ url_for('offers') }}" class="btn btn-sm btn-outline-light ms-1 py-0 px-2 fw-semibold">Shop Offers &rarr;</a>
+      </div>
+      <button type="button" class="btn-close btn-close-white btn-sm ms-2" id="dismissAnnouncementBtn" aria-label="Dismiss offer banner"></button>
+    </div>
+  </div>
+  <script>
+    (function() {
+      var bar = document.getElementById('eventAnnouncementBar');
+      if (bar) {
+        var eventId = bar.getAttribute('data-event-id');
+        var dismissedKey = 'dismissed_event_bar_' + eventId;
+        if (!sessionStorage.getItem(dismissedKey)) {
+          bar.style.display = 'block';
+        }
+        var btn = document.getElementById('dismissAnnouncementBtn');
+        if (btn) {
+          btn.addEventListener('click', function() {
+            bar.style.display = 'none';
+            sessionStorage.setItem(dismissedKey, 'true');
+          });
+        }
+      }
+    })();
+  </script>
+  {% endif %}
+
   <!-- Navigation bar -->
   <nav class="navbar navbar-expand-lg navbar-maroon">
     <div class="container">
@@ -78,6 +121,7 @@
           <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('offline_store') }}">Offline Store</a>
           </li>
           <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('feedback') }}">Feedback</a></li>
+          <li class="nav-item"><a class="nav-link text-nowrap {% if active_banner_event %}text-warning fw-semibold{% endif %}" href="{{ url_for('offers') }}"><i class="bi bi-tag-fill me-1"></i>Offers</a></li>
 
           <!-- Cart link with badge showing item count -->
           <li class="nav-item">

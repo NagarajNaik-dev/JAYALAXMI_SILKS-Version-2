@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container py-4">
+  <!-- Header & Breadcrumbs -->
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb mb-2">
+      <li class="breadcrumb-item"><a href="{{ url_for('admin_dashboard') if user_role == 'admin' else url_for('staff_dashboard') }}" class="text-maroon">Dashboard</a></li>
+      <li class="breadcrumb-item"><a href="{{ url_for('admin_events') }}" class="text-maroon">Festive Events</a></li>
+      <li class="breadcrumb-item active" aria-current="page">{{ event.name }} - Products</li>
+    </ol>
+  </nav>
+
+  <!-- Event Summary Banner -->
+  <div class="card event-theme-{{ event.theme }} text-white p-3 p-md-4 rounded-3 shadow-sm mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div>
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="badge bg-gold text-dark fw-bold">
+            {% set theme = event.theme %}
+            {% include "partials/event_icons.html" %}
+            {{ event.name }}
+          </span>
+          <span class="badge {{ 'bg-success' if event.is_active else 'bg-secondary' }}">
+            {{ 'Active' if event.is_active else 'Inactive' }}
+          </span>
+          <span class="badge bg-light text-dark">Discount: {{ event.web_discount_percent|int }}%</span>
+        </div>
+        <h4 class="mb-1 text-white fw-bold">{{ event.headline or event.name }}</h4>
+        <small class="text-white-50">
+          Duration: {{ event.starts_on.strftime('%b %d') if event.starts_on else 'TBD' }} &rarr; {{ event.ends_on.strftime('%b %d') if event.ends_on else 'TBD' }}
+        </small>
+      </div>
+      <div>
+        <a href="{{ url_for('admin_events') }}" class="btn btn-outline-light btn-sm">
+          &larr; Back to Events
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <!-- Left Column: Linked Products (Current Selection) -->
+    <div class="col-lg-6">
+      <div class="card premium-card border-0 shadow-sm p-3 h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3 border-bottom pb-2">
+          <div>
+            <h5 class="text-maroon fw-bold mb-0">
+              <i class="bi bi-check2-circle me-1 text-success"></i>Assigned Products ({{ linked_products|length }})
+            </h5>
+            <small class="text-muted">Eligible for the {{ event.web_discount_percent|int }}% festive discount.</small>
+          </div>
+        </div>
+
+        {% if linked_products and linked_products|length > 0 %}
+          <div class="table-responsive" style="max-height: 600px; overflow-y: auto;">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light small">
+                <tr>
+                  <th scope="col">Product</th>
+                  <th scope="col">Price</th>
+                  <th scope="col">Promo Price</th>
+                  {% if user_role == 'admin' %}
+                    <th scope="col" class="text-end">Action</th>
+                  {% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for p in linked_products %}
+                  {% set eff = effective_price(p) %}
+                  <tr>
+                    <td>
+                      <div class="d-flex align-items-center gap-2">
+                        <img src="{{ url_for('static', filename='images/' ~ p.img) }}" alt="{{ p.name }}"
+                             class="rounded" style="width: 40px; height: 40px; object-fit: cover;">
+                        <div>
+                          <div class="fw-semibold small text-truncate" style="max-width: 170px;">{{ p.name }}</div>
+                          <small class="text-muted">{{ p.category }} &bull; {{ p.brand }}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="small text-muted">{{ p.price|currency }}</td>
+                    <td class="small fw-bold text-maroon">{{ eff.final_price|currency }}</td>
+                    {% if user_role == 'admin' %}
+                      <td class="text-end">
+                        <form method="post" action="{{ url_for('admin_event_product_remove', event_id=event.id, product_id=p.id) }}">
+                          <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" title="Remove from Event">
+                            <i class="bi bi-x"></i>
+                          </button>
+                        </form>
+                      </td>
+                    {% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="text-center py-5 text-muted">
+            <i class="bi bi-box-seam fs-1 d-block mb-2 text-gold"></i>
+            <p class="mb-0">No products assigned to this event yet.</p>
+            <small>Use the picker on the right to search and link catalog items.</small>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Right Column: Product Picker (Search, Filter, Add, Premium Toggle) -->
+    <div class="col-lg-6">
+      <div class="card premium-card border-0 shadow-sm p-3 h-100">
+        <h5 class="text-maroon fw-bold mb-3 border-bottom pb-2">
+          <i class="bi bi-search me-1"></i>Product Catalog Picker
+        </h5>
+
+        <!-- Filter Form -->
+        <form method="get" class="row g-2 mb-3">
+          <div class="col-sm-5">
+            <input type="text" name="q" class="form-control form-control-sm" placeholder="Search product name..."
+                   value="{{ search_query }}">
+          </div>
+          <div class="col-sm-4">
+            <select name="category" class="form-select form-select-sm" onchange="this.form.submit()">
+              <option value="">All Categories</option>
+              {% for cat in categories %}
+                <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-3 d-flex gap-1">
+            <button type="submit" class="btn btn-maroon btn-sm flex-grow-1">Filter</button>
+            {% if search_query or selected_category %}
+              <a href="{{ url_for('admin_event_products', event_id=event.id) }}" class="btn btn-outline-secondary btn-sm" title="Clear Filters">
+                <i class="bi bi-x-circle"></i>
+              </a>
+            {% endif %}
+          </div>
+        </form>
+
+        <!-- Bulk Action: Select all non-premium in this category -->
+        {% if selected_category and user_role == 'admin' %}
+          <div class="alert alert-warning py-2 px-3 small d-flex justify-content-between align-items-center mb-3">
+            <span>Add all non-premium in <strong>{{ selected_category }}</strong></span>
+            <form method="post" action="{{ url_for('admin_event_product_add_category', event_id=event.id) }}">
+              <input type="hidden" name="category" value="{{ selected_category }}">
+              <button type="submit" class="btn btn-gold btn-sm py-0 px-2 fw-semibold">
+                <i class="bi bi-plus-all me-1"></i>Add All Non-Premium
+              </button>
+            </form>
+          </div>
+        {% endif %}
+
+        <!-- Available Products Table -->
+        <div class="table-responsive" style="max-height: 520px; overflow-y: auto;">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small">
+              <tr>
+                <th scope="col">Product</th>
+                <th scope="col">Price</th>
+                <th scope="col">Premium?</th>
+                {% if user_role == 'admin' %}
+                  <th scope="col" class="text-end">Add</th>
+                {% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in available_products %}
+                {% set is_already_linked = p.id in linked_product_ids %}
+                <tr class="{{ 'table-light text-muted' if is_already_linked else '' }}">
+                  <td>
+                    <div class="d-flex align-items-center gap-2">
+                      <img src="{{ url_for('static', filename='images/' ~ p.img) }}" alt="{{ p.name }}"
+                           class="rounded" style="width: 38px; height: 38px; object-fit: cover;">
+                      <div>
+                        <div class="fw-semibold small text-truncate" style="max-width: 170px;">{{ p.name }}</div>
+                        <small class="text-muted">{{ p.category }} &bull; {{ p.brand }}</small>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="small">{{ p.price|currency }}</td>
+                  <td>
+                    <!-- Per-product premium toggle -->
+                    {% if user_role == 'admin' %}
+                      <form method="post" action="{{ url_for('admin_product_toggle_premium', product_id=p.id) }}" class="d-inline">
+                        <button type="submit" class="btn btn-sm py-0 px-1 border-0" title="Click to toggle premium status">
+                          {% if p.is_premium %}
+                            <span class="badge bg-warning text-dark"><i class="bi bi-star-fill me-1"></i>Premium</span>
+                          {% else %}
+                            <span class="badge bg-light text-muted border">Standard</span>
+                          {% endif %}
+                        </button>
+                      </form>
+                    {% else %}
+                      {% if p.is_premium %}
+                        <span class="badge bg-warning text-dark">Premium</span>
+                      {% else %}
+                        <span class="badge bg-light text-muted border">Standard</span>
+                      {% endif %}
+                    {% endif %}
+                  </td>
+                  {% if user_role == 'admin' %}
+                    <td class="text-end">
+                      {% if is_already_linked %}
+                        <span class="badge bg-success-subtle text-success small">Added</span>
+                      {% elif p.is_premium %}
+                        <button class="btn btn-sm btn-outline-secondary py-0 px-2" disabled title="Premium products cannot be added to event discounts">
+                          Excluded
+                        </button>
+                      {% else %}
+                        <form method="post" action="{{ url_for('admin_event_product_add', event_id=event.id) }}" class="d-inline">
+                          <input type="hidden" name="product_id" value="{{ p.id }}">
+                          <button type="submit" class="btn btn-outline-maroon btn-sm py-0 px-2">
+                            <i class="bi bi-plus"></i> Add
+                          </button>
+                        </form>
+                      {% endif %}
+                    </td>
+                  {% endif %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

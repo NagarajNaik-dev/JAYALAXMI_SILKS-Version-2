@@ -20,6 +20,53 @@
   </div>
 </div>
 
+<!-- Festive Event Themed Section (between Hero and Featured Picks) -->
+{% if active_banner_event %}
+{% set banner_event = active_banner_event %}
+<section class="event-hero-banner event-theme-{{ banner_event.theme }} mb-5 p-4 p-md-5">
+  <div class="row align-items-center">
+    <div class="col-lg-8">
+      <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+        <span class="event-badge">
+          {% include "partials/event_icons.html" %}
+          <span>{{ banner_event.name }}</span>
+        </span>
+        {% if banner_event.web_discount_percent > 0 %}
+          <span class="badge bg-gold text-dark fw-bold fs-6">Up to {{ banner_event.web_discount_percent|int }}% OFF Online</span>
+        {% endif %}
+      </div>
+      <h2 class="display-6 fw-bold mb-3 text-white">{{ banner_event.headline or banner_event.name }}</h2>
+      {% if banner_event.subtext %}
+        <p class="lead mb-3 text-white-50" style="max-width: 650px;">{{ banner_event.subtext }}</p>
+      {% endif %}
+      {% if banner_event.store_offer_text %}
+        <div class="alert bg-black bg-opacity-25 border-0 text-white py-2 px-3 mb-4 rounded-3 d-inline-block small">
+          <i class="bi bi-shop me-2 text-gold"></i><strong>Store Special:</strong> {{ banner_event.store_offer_text }}
+        </div>
+      {% endif %}
+      <div class="d-flex flex-wrap gap-3">
+        <a href="{{ url_for('offers') }}" class="btn btn-festive-primary px-4 py-2 shadow">
+          <i class="bi bi-tag-fill me-2"></i>Shop Festive Picks
+        </a>
+        <a href="{{ url_for('offline_store') }}" class="btn btn-festive-secondary px-4 py-2">
+          <i class="bi bi-geo-alt-fill me-2"></i>Visit Our Store
+        </a>
+      </div>
+    </div>
+    <div class="col-lg-4 d-none d-lg-flex justify-content-center align-items-center">
+      <div class="p-4 rounded-circle bg-white bg-opacity-10 shadow-lg text-center" style="width: 200px; height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 2px dashed rgba(255, 209, 82, 0.4);">
+        {% set theme = banner_event.theme %}
+        <div style="transform: scale(2.5);" class="mb-3">
+          {% include "partials/event_icons.html" %}
+        </div>
+        <span class="fw-bold text-white small text-uppercase tracking-wider">Jayalaxmi Silks</span>
+        <span class="text-gold small fw-semibold">Festive Celebration</span>
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
 <!-- 2. Featured Products Section (Balanced curation across departments) -->
 {% if featured_products %}
 <section class="featured-section mb-5" id="featured-picks">

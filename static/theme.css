@@ -287,3 +287,106 @@ body {
   opacity: 1 !important;
   display: block !important;
 }
+
+/* ==========================================================================
+   Festive Events & Promotional Banners
+   Consistent with Jayalaxmi Silks Maroon/Gold/Cream Palette
+   ========================================================================== */
+
+/* Top Slim Announcement Bar */
+.event-announcement-bar {
+  color: #ffffff;
+  font-size: 0.9rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  position: relative;
+  z-index: 1025;
+}
+.event-announcement-bar .event-svg-icon {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* Four Theme Colors for Announcement Bar */
+.event-theme-diwali {
+  background: linear-gradient(90deg, #420000 0%, #800000 50%, #991b1b 100%);
+  border-bottom: 2px solid var(--gold);
+}
+.event-theme-dasara {
+  background: linear-gradient(90deg, #4f0912 0%, #751421 50%, #9c450c 100%);
+  border-bottom: 2px solid #e08b26;
+}
+.event-theme-monsoon {
+  background: linear-gradient(90deg, #24080c 0%, #4a0d17 50%, #153837 100%);
+  border-bottom: 2px solid #5fb3b3;
+}
+.event-theme-generic {
+  background: linear-gradient(90deg, #420000 0%, #800000 65%, #5e0000 100%);
+  border-bottom: 2px solid var(--gold);
+}
+
+/* Homepage Themed Section Banner */
+.event-hero-banner {
+  border-radius: 18px;
+  overflow: hidden;
+  position: relative;
+  color: #ffffff;
+  box-shadow: 0 8px 30px rgba(128, 0, 0, 0.18);
+  border: 1px solid rgba(201, 162, 39, 0.4);
+}
+.event-hero-banner.event-theme-diwali {
+  background: radial-gradient(circle at 90% 20%, rgba(255, 209, 82, 0.18) 0%, transparent 60%),
+              linear-gradient(135deg, #4a0000 0%, #800000 55%, #941717 100%);
+}
+.event-hero-banner.event-theme-dasara {
+  background: radial-gradient(circle at 90% 20%, rgba(224, 139, 38, 0.22) 0%, transparent 60%),
+              linear-gradient(135deg, #540a13 0%, #7a1523 55%, #a8470a 100%);
+}
+.event-hero-banner.event-theme-monsoon {
+  background: radial-gradient(circle at 90% 20%, rgba(95, 179, 179, 0.22) 0%, transparent 60%),
+              linear-gradient(135deg, #2c090e 0%, #54111d 55%, #184241 100%);
+}
+.event-hero-banner.event-theme-generic {
+  background: radial-gradient(circle at 90% 20%, rgba(201, 162, 39, 0.16) 0%, transparent 60%),
+              linear-gradient(135deg, #4a0000 0%, #800000 65%, #590000 100%);
+}
+
+.event-hero-banner .event-badge {
+  background-color: var(--gold);
+  color: #2b0000;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  padding: 0.35rem 0.85rem;
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.event-hero-banner .btn-festive-primary {
+  background-color: var(--gold);
+  color: #2b0000;
+  font-weight: 600;
+  border: 1px solid #ffd152;
+  transition: all 0.3s ease;
+}
+.event-hero-banner .btn-festive-primary:hover {
+  background-color: #ffd86b;
+  color: #1a0000;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.event-hero-banner .btn-festive-secondary {
+  background: transparent;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  font-weight: 500;
+  transition: all 0.3s ease;
+}
+.event-hero-banner .btn-festive-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+  border-color: #ffffff;
+  transform: translateY(-2px);
+}

@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container py-4">
+  <div class="row justify-content-center">
+    <div class="col-lg-8">
+      <!-- Breadcrumb -->
+      <nav aria-label="breadcrumb">
+        <ol class="breadcrumb mb-2">
+          <li class="breadcrumb-item"><a href="{{ url_for('admin_dashboard') }}" class="text-maroon">Dashboard</a></li>
+          <li class="breadcrumb-item"><a href="{{ url_for('admin_events') }}" class="text-maroon">Festive Events</a></li>
+          <li class="breadcrumb-item active" aria-current="page">{{ 'Edit Event' if event else 'New Event' }}</li>
+        </ol>
+      </nav>
+
+      <div class="card premium-card border-0 shadow-sm p-4">
+        <div class="d-flex align-items-center justify-content-between mb-4 border-bottom pb-3">
+          <div>
+            <h3 class="text-maroon fw-bold mb-1">
+              <i class="bi bi-calendar-plus me-2"></i>{{ 'Edit Event: ' ~ event.name if event else 'Create Festive Event' }}
+            </h3>
+            <p class="text-muted small mb-0">Configure festival or seasonal discounts, storefront announcement banners, and dates.</p>
+          </div>
+          {% if event %}
+            <span class="badge {{ 'bg-success' if event.is_active else 'bg-secondary' }}">
+              {{ 'Active' if event.is_active else 'Draft (Inactive)' }}
+            </span>
+          {% endif %}
+        </div>
+
+        <form method="post">
+          <!-- Basic Info -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-8">
+              <label for="name" class="form-label fw-semibold">Event Name *</label>
+              <input type="text" class="form-control" id="name" name="name" required
+                     placeholder="e.g. Deepavali Festive Celebration"
+                     value="{{ event.name if event else '' }}">
+              <div class="form-text">Used for internal reference, reports, and administrative management.</div>
+            </div>
+
+            <div class="col-md-4">
+              <label for="event_type" class="form-label fw-semibold">Event Type *</label>
+              <select class="form-select" id="event_type" name="event_type" required>
+                <option value="festival" {% if event and event.event_type == 'festival' %}selected{% endif %}>Festival</option>
+                <option value="season" {% if event and event.event_type == 'season' %}selected{% endif %}>Season</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Theme & Priority -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label for="theme" class="form-label fw-semibold">Visual Theme *</label>
+              <select class="form-select" id="theme" name="theme" required>
+                <option value="diwali" {% if event and event.theme == 'diwali' %}selected{% endif %}>Diwali (Warm Gold &amp; Deep Maroon Diya)</option>
+                <option value="dasara" {% if event and event.theme == 'dasara' %}selected{% endif %}>Dasara / Navaratri (Festive Saffron &amp; Toran)</option>
+                <option value="monsoon" {% if event and event.theme == 'monsoon' %}selected{% endif %}>Monsoon (Teal &amp; Silver-Gold Peacock)</option>
+                <option value="generic" {% if event and event.theme == 'generic' %}selected{% endif %}>Generic / Heritage (Regal Gold Silk Filigree)</option>
+              </select>
+              <div class="form-text">Controls color gradients and inline SVG festive motifs.</div>
+            </div>
+
+            <div class="col-md-6">
+              <label for="priority" class="form-label fw-semibold">Banner Priority</label>
+              <input type="number" class="form-control" id="priority" name="priority" min="0" max="1000"
+                     value="{{ event.priority if event else 0 }}">
+              <div class="form-text">If multiple events overlap, the highest priority banner takes precedence.</div>
+            </div>
+          </div>
+
+          <!-- Discount & Store Offer -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label for="web_discount_percent" class="form-label fw-semibold">
+                Web Discount Percent (0 to {{ MAX_WEB_DISCOUNT_PERCENT }}%) *
+              </label>
+              <div class="input-group">
+                <input type="number" class="form-control" id="web_discount_percent" name="web_discount_percent"
+                       min="0" max="{{ MAX_WEB_DISCOUNT_PERCENT }}" step="0.5" required
+                       value="{{ event.web_discount_percent if event else 0.0 }}">
+                <span class="input-group-text">%</span>
+              </div>
+              <div class="form-text">Online discount applied to eligible non-premium products (capped at {{ MAX_WEB_DISCOUNT_PERCENT }}%).</div>
+            </div>
+
+            <div class="col-md-6">
+              <label for="store_offer_text" class="form-label fw-semibold">Offline Store Offer Message</label>
+              <input type="text" class="form-control" id="store_offer_text" name="store_offer_text"
+                     placeholder="e.g. Visit our store for up to 20% off on silk sarees"
+                     value="{{ event.store_offer_text if event else '' }}">
+              <div class="form-text">Display message only; has no effect on online calculated prices.</div>
+            </div>
+          </div>
+
+          <!-- Headlines and Subtext -->
+          <div class="mb-3">
+            <label for="headline" class="form-label fw-semibold">Banner Headline</label>
+            <input type="text" class="form-control" id="headline" name="headline"
+                   placeholder="e.g. Light Up Your Celebrations with Pure Silks"
+                   value="{{ event.headline if event else '' }}">
+          </div>
+
+          <div class="mb-3">
+            <label for="subtext" class="form-label fw-semibold">Banner Subtext / Description</label>
+            <textarea class="form-control" id="subtext" name="subtext" rows="2"
+                      placeholder="e.g. Discover handpicked Kanchipuram, Banarasi, and Mysore silk collections curated for this festival.">{{ event.subtext if event else '' }}</textarea>
+          </div>
+
+          <!-- Dates in IST -->
+          <div class="card bg-light border p-3 mb-3">
+            <h6 class="fw-bold text-maroon mb-2"><i class="bi bi-clock-history me-1"></i>Date Window (India Standard Time)</h6>
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label for="starts_on" class="form-label small fw-semibold">Start Date (IST)</label>
+                <input type="date" class="form-control" id="starts_on" name="starts_on"
+                       value="{{ event.starts_on.strftime('%Y-%m-%d') if event and event.starts_on else '' }}">
+              </div>
+              <div class="col-md-4">
+                <label for="ends_on" class="form-label small fw-semibold">End Date (IST)</label>
+                <input type="date" class="form-control" id="ends_on" name="ends_on"
+                       value="{{ event.ends_on.strftime('%Y-%m-%d') if event and event.ends_on else '' }}">
+              </div>
+              <div class="col-md-4">
+                <label for="festival_date" class="form-label small fw-semibold">Key Festival Date (Optional)</label>
+                <input type="date" class="form-control" id="festival_date" name="festival_date"
+                       value="{{ event.festival_date.strftime('%Y-%m-%d') if event and event.festival_date else '' }}">
+                <div class="form-text" style="font-size: 0.75rem;">Display-only reference.</div>
+              </div>
+            </div>
+
+            <div class="form-check mt-3">
+              <input class="form-check-input" type="checkbox" id="repeat_yearly" name="repeat_yearly" value="1"
+                     {% if event and event.repeat_yearly %}checked{% endif %}>
+              <label class="form-check-label small" for="repeat_yearly">
+                <strong>Repeat Yearly:</strong> Automatically match the same month and day every year (e.g. annual Monsoon Season).
+              </label>
+            </div>
+          </div>
+
+          <!-- Activation Toggle -->
+          <div class="form-check form-switch mb-4 p-3 bg-white border rounded">
+            <input class="form-check-input ms-0 me-3" type="checkbox" role="switch" id="is_active" name="is_active" value="1"
+                   {% if event and event.is_active %}checked{% endif %}>
+            <label class="form-check-label fw-bold" for="is_active">
+              Activate Event Now
+            </label>
+            <div class="form-text mt-1 text-muted">
+              Note: An event cannot be activated without valid start and end dates (End date must be on or after Start date).
+            </div>
+          </div>
+
+          <!-- Submit Buttons -->
+          <div class="d-flex justify-content-between align-items-center">
+            <a href="{{ url_for('admin_events') }}" class="btn btn-outline-secondary">
+              Cancel
+            </a>
+            <button type="submit" class="btn btn-maroon px-4">
+              <i class="bi bi-check-circle me-1"></i>{{ 'Update Event' if event else 'Save Event' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% set icon_theme = (theme or (banner_event.theme if banner_event else 'generic'))|lower %}
+{% if 'diwali' in icon_theme %}
+  <!-- Diwali Diya Icon -->
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" class="event-svg-icon" aria-hidden="true">
+    <path d="M12 2C12 2 9.5 5.5 9.5 8C9.5 9.38 10.62 10.5 12 10.5C13.38 10.5 14.5 9.38 14.5 8C14.5 5.5 12 2 12 2Z" fill="#ffd152"/>
+    <path d="M2.5 13C3.5 17.5 7.5 21 12 21C16.5 21 20.5 17.5 21.5 13C21.8 11.8 20.8 11 19.5 11H4.5C3.2 11 2.2 11.8 2.5 13Z" fill="#c9a227" stroke="#ffffff" stroke-width="0.75"/>
+    <ellipse cx="12" cy="11.5" rx="8" ry="2" fill="#800000" opacity="0.6"/>
+  </svg>
+{% elif 'dasara' in icon_theme or 'navaratri' in icon_theme %}
+  <!-- Dasara/Navaratri Toran & Lotus Motif -->
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" class="event-svg-icon" aria-hidden="true">
+    <path d="M2 4C5 7 7 7 12 4C17 7 19 7 22 4" stroke="#ffd152" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="5" cy="8" r="2.5" fill="#e08b26"/>
+    <circle cx="12" cy="7.5" r="3" fill="#ffd152"/>
+    <circle cx="19" cy="8" r="2.5" fill="#e08b26"/>
+    <path d="M12 12C9 14.5 6 18 12 22C18 18 15 14.5 12 12Z" fill="#c9a227"/>
+    <path d="M12 13.5C10.5 15.5 9 17.5 12 20.5C15 17.5 13.5 15.5 12 13.5Z" fill="#800000"/>
+  </svg>
+{% elif 'monsoon' in icon_theme %}
+  <!-- Monsoon Peacock Feather & Raindrop Motif -->
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" class="event-svg-icon" aria-hidden="true">
+    <path d="M12 3C8 8 5 13 8 18C9.5 20.5 12 21 12 21C12 21 14.5 20.5 16 18C19 13 16 8 12 3Z" fill="#1b5e5a" stroke="#ffd152" stroke-width="1"/>
+    <ellipse cx="12" cy="13" rx="3.5" ry="4.5" fill="#c9a227"/>
+    <circle cx="12" cy="13.5" r="2" fill="#800000"/>
+    <path d="M5 6C5 7.5 4 8.5 4 8.5C4 8.5 3 7.5 3 6C3 4.9 3.9 4 5 4C6.1 4 7 4.9 7 6C7 7.5 6 8.5 6 8.5" stroke="#7ed6d1" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M20 7C20 8.5 19 9.5 19 9.5C19 9.5 18 8.5 18 7C18 5.9 18.9 5 20 5C21.1 5 22 5.9 22 7C22 8.5 21 9.5 21 9.5" stroke="#7ed6d1" stroke-width="1.2" stroke-linecap="round"/>
+  </svg>
+{% else %}
+  <!-- Generic Heritage Silk Mandala & Paisley Motif -->
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" class="event-svg-icon" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" stroke="#ffd152" stroke-width="1.5" stroke-dasharray="2 2"/>
+    <circle cx="12" cy="12" r="5" fill="#c9a227" opacity="0.3"/>
+    <path d="M12 5V19M5 12H19M7 7L17 17M17 7L7 17" stroke="#ffd152" stroke-width="1.2" stroke-linecap="round"/>
+    <circle cx="12" cy="12" r="2.5" fill="#ffd152"/>
+  </svg>
+{% endif %}

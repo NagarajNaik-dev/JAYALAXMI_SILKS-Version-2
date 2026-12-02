@@ -3,7 +3,7 @@
 # request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
 # models.py holds our database setup and User/Feedback models.
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file
-from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto
+from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 from authlib.integrations.flask_client import OAuth
@@ -47,6 +47,63 @@ class EffectivePrice(namedtuple('EffectivePrice', ['final_price', 'original_pric
     @property
     def discount_amount(self):
         return max(0, self.original_price - self.final_price)
+
+MAX_WEB_DISCOUNT_PERCENT = 10
+
+def parse_date(date_str):
+    """Parse YYYY-MM-DD date string to a datetime.date object."""
+    if not date_str or not str(date_str).strip():
+        return None
+    try:
+        return datetime.datetime.strptime(str(date_str).strip(), '%Y-%m-%d').date()
+    except (ValueError, TypeError):
+        return None
+
+def get_live_events(when=None):
+    """Return all currently live events in IST."""
+    try:
+        if when is None:
+            when = now_ist()
+        elif when.tzinfo is None:
+            when = to_ist(when)
+        events = Event.query.filter_by(is_active=True).all()
+        return [e for e in events if e.is_active_at(when)]
+    except Exception:
+        return []
+
+def get_active_banner_event(when=None):
+    """
+    Select the single live event to display on banners.
+    Rule: Highest priority first, then soonest end date.
+    """
+    try:
+        live = get_live_events(when)
+        if not live:
+            return None
+        if when is None:
+            when = now_ist()
+        elif when.tzinfo is None:
+            when = to_ist(when)
+        current_date = when.date()
+
+        def event_sort_key(ev):
+            if not ev.repeat_yearly or not ev.ends_on:
+                effective_end = ev.ends_on or datetime.date.max
+            else:
+                e_year = current_date.year
+                if ev.starts_on and (ev.starts_on.month, ev.starts_on.day) > (ev.ends_on.month, ev.ends_on.day):
+                    if (current_date.month, current_date.day) >= (ev.starts_on.month, ev.starts_on.day):
+                        e_year = current_date.year + 1
+                try:
+                    effective_end = datetime.date(e_year, ev.ends_on.month, ev.ends_on.day)
+                except ValueError:
+                    effective_end = datetime.date(e_year, ev.ends_on.month, 28)
+            return (-ev.priority, effective_end)
+
+        live.sort(key=event_sort_key)
+        return live[0]
+    except Exception:
+        return None
 
 def get_active_events_for_product(product_id, when=None):
     """Placeholder hook to query live event discounts for a product. Implemented in Part 2."""
@@ -271,7 +328,10 @@ def inject_store_constants():
         "return_window_days": RETURN_WINDOW_DAYS,
         "effective_price": effective_price,
         "now_ist": now_ist,
-        "get_order_item_snapshot": get_order_item_snapshot
+        "get_order_item_snapshot": get_order_item_snapshot,
+        "active_banner_event": get_active_banner_event(),
+        "live_events": get_live_events(),
+        "MAX_WEB_DISCOUNT_PERCENT": MAX_WEB_DISCOUNT_PERCENT
     }
 
 @app.template_filter('effective_price')
@@ -429,6 +489,25 @@ def home():
     featured_products = get_featured_products(limit=6)
     ratings = product_rating_map([product.id for product in featured_products])
     return render_template("home.html", featured_products=featured_products, ratings=ratings)
+
+@app.route('/offers')
+def offers():
+    """Festive offers page listing eligible products across currently active live events."""
+    live = get_live_events()
+    banner_event = get_active_banner_event()
+    products = []
+    if live:
+        event_ids = [e.id for e in live]
+        products = (
+            Product.query.join(EventProduct, Product.id == EventProduct.product_id)
+            .filter(EventProduct.event_id.in_(event_ids))
+            .filter(Product.is_premium == False)
+            .distinct()
+            .order_by(Product.id.asc())
+            .all()
+        )
+    ratings = product_rating_map([p.id for p in products])
+    return render_template('offers.html', products=products, live_events=live, active_banner_event=banner_event, ratings=ratings)
 
 # --- GOOGLE OAUTH AUTHENTICATION ROUTES ---
 
@@ -1081,6 +1160,347 @@ def admin_remove_staff(user_id):
 def admin_staff():
     # Legacy route redirect to unified User Management
     return redirect(url_for('admin_users'))
+
+# --- ADMIN FESTIVE EVENTS & PROMOTIONS MANAGEMENT ---
+
+@app.route('/admin/events')
+@staff_required
+def admin_events():
+    """List all festive events. Staff has read-only view; Admin has write privileges."""
+    events = Event.query.order_by(Event.priority.desc(), Event.id.desc()).all()
+    return render_template('admin_events.html', events=events)
+
+@app.route('/admin/events/new', methods=['GET', 'POST'])
+@admin_required
+def admin_event_new():
+    """Create a new festive event."""
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        event_type = request.form.get('event_type', 'festival').strip()
+        theme = request.form.get('theme', 'generic').strip()
+        headline = request.form.get('headline', '').strip()
+        subtext = request.form.get('subtext', '').strip()
+        starts_on_str = request.form.get('starts_on', '').strip()
+        ends_on_str = request.form.get('ends_on', '').strip()
+        festival_date_str = request.form.get('festival_date', '').strip()
+        repeat_yearly = request.form.get('repeat_yearly') == '1'
+        try:
+            priority = int(request.form.get('priority', 0))
+        except ValueError:
+            priority = 0
+        try:
+            web_discount_percent = float(request.form.get('web_discount_percent', 0.0))
+        except ValueError:
+            web_discount_percent = 0.0
+        store_offer_text = request.form.get('store_offer_text', '').strip()
+        is_active = request.form.get('is_active') == '1'
+
+        if not name:
+            flash("Event name is required.", "danger")
+            return redirect(url_for('admin_event_new'))
+
+        if web_discount_percent < 0 or web_discount_percent > MAX_WEB_DISCOUNT_PERCENT:
+            flash(f"Web discount percent must be between 0 and {MAX_WEB_DISCOUNT_PERCENT}%.", "danger")
+            return redirect(url_for('admin_event_new'))
+
+        starts_on = parse_date(starts_on_str)
+        ends_on = parse_date(ends_on_str)
+        festival_date = parse_date(festival_date_str)
+
+        if is_active:
+            if not starts_on or not ends_on:
+                flash("An event cannot be activated without valid start and end dates.", "danger")
+                return redirect(url_for('admin_event_new'))
+            if not repeat_yearly and ends_on < starts_on:
+                flash("End date must be on or after Start date.", "danger")
+                return redirect(url_for('admin_event_new'))
+
+        new_event = Event(
+            name=name,
+            event_type=event_type,
+            theme=theme,
+            headline=headline or None,
+            subtext=subtext or None,
+            starts_on=starts_on,
+            ends_on=ends_on,
+            festival_date=festival_date,
+            repeat_yearly=repeat_yearly,
+            priority=priority,
+            web_discount_percent=web_discount_percent,
+            store_offer_text=store_offer_text or None,
+            is_active=is_active
+        )
+        db.session.add(new_event)
+        db.session.commit()
+        flash(f"Event '{new_event.name}' created successfully.", "success")
+        return redirect(url_for('admin_events'))
+
+    return render_template('admin_event_form.html', event=None)
+
+@app.route('/admin/events/<int:event_id>/edit', methods=['GET', 'POST'])
+@admin_required
+def admin_event_edit(event_id):
+    """Edit an existing festive event."""
+    event = Event.query.get_or_404(event_id)
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        event_type = request.form.get('event_type', 'festival').strip()
+        theme = request.form.get('theme', 'generic').strip()
+        headline = request.form.get('headline', '').strip()
+        subtext = request.form.get('subtext', '').strip()
+        starts_on_str = request.form.get('starts_on', '').strip()
+        ends_on_str = request.form.get('ends_on', '').strip()
+        festival_date_str = request.form.get('festival_date', '').strip()
+        repeat_yearly = request.form.get('repeat_yearly') == '1'
+        try:
+            priority = int(request.form.get('priority', 0))
+        except ValueError:
+            priority = 0
+        try:
+            web_discount_percent = float(request.form.get('web_discount_percent', 0.0))
+        except ValueError:
+            web_discount_percent = 0.0
+        store_offer_text = request.form.get('store_offer_text', '').strip()
+        is_active = request.form.get('is_active') == '1'
+
+        if not name:
+            flash("Event name is required.", "danger")
+            return redirect(url_for('admin_event_edit', event_id=event.id))
+
+        if web_discount_percent < 0 or web_discount_percent > MAX_WEB_DISCOUNT_PERCENT:
+            flash(f"Web discount percent must be between 0 and {MAX_WEB_DISCOUNT_PERCENT}%.", "danger")
+            return redirect(url_for('admin_event_edit', event_id=event.id))
+
+        starts_on = parse_date(starts_on_str)
+        ends_on = parse_date(ends_on_str)
+        festival_date = parse_date(festival_date_str)
+
+        if is_active:
+            if not starts_on or not ends_on:
+                flash("An event cannot be activated without valid start and end dates.", "danger")
+                return redirect(url_for('admin_event_edit', event_id=event.id))
+            if not repeat_yearly and ends_on < starts_on:
+                flash("End date must be on or after Start date.", "danger")
+                return redirect(url_for('admin_event_edit', event_id=event.id))
+
+        event.name = name
+        event.event_type = event_type
+        event.theme = theme
+        event.headline = headline or None
+        event.subtext = subtext or None
+        event.starts_on = starts_on
+        event.ends_on = ends_on
+        event.festival_date = festival_date
+        event.repeat_yearly = repeat_yearly
+        event.priority = priority
+        event.web_discount_percent = web_discount_percent
+        event.store_offer_text = store_offer_text or None
+        event.is_active = is_active
+        db.session.commit()
+        flash(f"Event '{event.name}' updated successfully.", "success")
+        return redirect(url_for('admin_events'))
+
+    return render_template('admin_event_form.html', event=event)
+
+@app.route('/admin/events/<int:event_id>/toggle', methods=['POST'])
+@admin_required
+def admin_event_toggle(event_id):
+    """Toggle event active/inactive status with validation."""
+    event = Event.query.get_or_404(event_id)
+    if not event.is_active:
+        if not event.starts_on or not event.ends_on:
+            flash(f"Cannot activate '{event.name}': start and end dates must be set first.", "danger")
+            return redirect(url_for('admin_events'))
+        if not event.repeat_yearly and event.ends_on < event.starts_on:
+            flash(f"Cannot activate '{event.name}': end date must be on or after start date.", "danger")
+            return redirect(url_for('admin_events'))
+        event.is_active = True
+        flash(f"Event '{event.name}' is now active.", "success")
+    else:
+        event.is_active = False
+        flash(f"Event '{event.name}' has been deactivated.", "info")
+    db.session.commit()
+    return redirect(url_for('admin_events'))
+
+@app.route('/admin/events/<int:event_id>/duplicate', methods=['POST'])
+@admin_required
+def admin_event_duplicate(event_id):
+    """Duplicate an event for the next year (inactive draft with dates moved forward by 1 year)."""
+    event = Event.query.get_or_404(event_id)
+    
+    def advance_year(d):
+        if not d:
+            return None
+        try:
+            return d.replace(year=d.year + 1)
+        except ValueError:
+            return d.replace(month=2, day=28, year=d.year + 1)
+
+    new_starts_on = advance_year(event.starts_on)
+    new_ends_on = advance_year(event.ends_on)
+    new_festival_date = advance_year(event.festival_date)
+    next_year = (event.starts_on.year + 1) if event.starts_on else (now_ist().year + 1)
+    new_name = f"{event.name} ({next_year})"
+
+    duplicated = Event(
+        name=new_name,
+        event_type=event.event_type,
+        theme=event.theme,
+        headline=event.headline,
+        subtext=event.subtext,
+        starts_on=new_starts_on,
+        ends_on=new_ends_on,
+        festival_date=new_festival_date,
+        repeat_yearly=event.repeat_yearly,
+        priority=event.priority,
+        web_discount_percent=event.web_discount_percent,
+        store_offer_text=event.store_offer_text,
+        is_active=False
+    )
+    db.session.add(duplicated)
+    db.session.flush()
+
+    for link in event.products:
+        if not link.product.is_premium:
+            db.session.add(EventProduct(event_id=duplicated.id, product_id=link.product_id))
+
+    db.session.commit()
+    flash(f"Duplicated '{event.name}' as inactive draft '{duplicated.name}'.", "success")
+    return redirect(url_for('admin_events'))
+
+@app.route('/admin/events/<int:event_id>/delete', methods=['POST'])
+@admin_required
+def admin_event_delete(event_id):
+    """Delete an event only when no order references it."""
+    event = Event.query.get_or_404(event_id)
+    
+    orders = Order.query.all()
+    referenced_in_order = None
+    for order in orders:
+        if any(item.get('event_id') == event.id for item in (order.items or [])):
+            referenced_in_order = order.id
+            break
+
+    if referenced_in_order:
+        flash(f"Cannot delete '{event.name}': It is referenced by Order #{referenced_in_order}. Deactivate it instead to preserve sales history.", "danger")
+        return redirect(url_for('admin_events'))
+
+    name = event.name
+    db.session.delete(event)
+    db.session.commit()
+    flash(f"Event '{name}' was deleted.", "success")
+    return redirect(url_for('admin_events'))
+
+@app.route('/admin/events/<int:event_id>/products')
+@staff_required
+def admin_event_products(event_id):
+    """Product picker per event: search, category/brand filter, premium status toggle."""
+    event = Event.query.get_or_404(event_id)
+    search_query = request.args.get('q', '').strip()
+    selected_category = request.args.get('category', '').strip()
+
+    linked_products = (
+        Product.query.join(EventProduct, Product.id == EventProduct.product_id)
+        .filter(EventProduct.event_id == event.id)
+        .order_by(Product.name.asc())
+        .all()
+    )
+    linked_product_ids = {p.id for p in linked_products}
+
+    query = Product.query
+    if search_query:
+        query = query.filter(Product.name.ilike(f"%{search_query}%"))
+    if selected_category:
+        query = query.filter(db.func.lower(Product.category) == selected_category.lower())
+
+    available_products = query.order_by(Product.name.asc()).all()
+    categories = [c[0] for c in db.session.query(Product.category).distinct().order_by(Product.category).all()]
+
+    return render_template(
+        'admin_event_products.html',
+        event=event,
+        linked_products=linked_products,
+        linked_product_ids=linked_product_ids,
+        available_products=available_products,
+        categories=categories,
+        search_query=search_query,
+        selected_category=selected_category
+    )
+
+@app.route('/admin/events/<int:event_id>/products/add', methods=['POST'])
+@admin_required
+def admin_event_product_add(event_id):
+    """Add a single product to an event. Server strictly rejects premium products."""
+    event = Event.query.get_or_404(event_id)
+    product_id = request.form.get('product_id', type=int)
+    product = Product.query.get_or_404(product_id)
+
+    if product.is_premium:
+        flash(f"Cannot add '{product.name}': Premium products are strictly excluded from all promotional events.", "danger")
+        return redirect(url_for('admin_event_products', event_id=event.id))
+
+    existing = EventProduct.query.filter_by(event_id=event.id, product_id=product.id).first()
+    if not existing:
+        db.session.add(EventProduct(event_id=event.id, product_id=product.id))
+        db.session.commit()
+        flash(f"Added '{product.name}' to event '{event.name}'.", "success")
+
+    return redirect(request.referrer or url_for('admin_event_products', event_id=event.id))
+
+@app.route('/admin/events/<int:event_id>/products/add-category', methods=['POST'])
+@admin_required
+def admin_event_product_add_category(event_id):
+    """Select and add all non-premium products in a category to the event."""
+    event = Event.query.get_or_404(event_id)
+    category = request.form.get('category', '').strip()
+
+    if not category:
+        flash("Please select a category.", "warning")
+        return redirect(url_for('admin_event_products', event_id=event.id))
+
+    non_premium_products = (
+        Product.query.filter(db.func.lower(Product.category) == category.lower())
+        .filter(Product.is_premium == False)
+        .all()
+    )
+
+    added_count = 0
+    for product in non_premium_products:
+        if not EventProduct.query.filter_by(event_id=event.id, product_id=product.id).first():
+            db.session.add(EventProduct(event_id=event.id, product_id=product.id))
+            added_count += 1
+
+    db.session.commit()
+    flash(f"Added {added_count} non-premium products from '{category}' to '{event.name}'.", "success")
+    return redirect(url_for('admin_event_products', event_id=event.id, category=category))
+
+@app.route('/admin/events/<int:event_id>/products/<int:product_id>/remove', methods=['POST'])
+@admin_required
+def admin_event_product_remove(event_id, product_id):
+    """Remove a product from an event."""
+    event = Event.query.get_or_404(event_id)
+    link = EventProduct.query.filter_by(event_id=event.id, product_id=product_id).first()
+    if link:
+        db.session.delete(link)
+        db.session.commit()
+        flash("Product removed from event.", "info")
+    return redirect(request.referrer or url_for('admin_event_products', event_id=event.id))
+
+@app.route('/admin/products/<int:product_id>/toggle-premium', methods=['POST'])
+@admin_required
+def admin_product_toggle_premium(product_id):
+    """Toggle a product's premium status. If set to premium, automatically unlink from events."""
+    product = Product.query.get_or_404(product_id)
+    product.is_premium = not product.is_premium
+
+    if product.is_premium:
+        EventProduct.query.filter_by(product_id=product.id).delete()
+        flash(f"Product '{product.name}' is now marked as Premium (automatically excluded from all events).", "info")
+    else:
+        flash(f"Product '{product.name}' is now Standard (eligible for events).", "info")
+
+    db.session.commit()
+    return redirect(request.referrer or url_for('admin_events'))
 
 # --- STAFF DASHBOARD & DIRECT PRODUCT MANAGEMENT ---
 

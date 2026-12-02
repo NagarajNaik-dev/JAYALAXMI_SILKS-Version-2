@@ -15,6 +15,9 @@
         <span class="badge bg-danger ms-1">{{ pending_approvals_count }}</span>
       {% endif %}
     </a>
+    <a href="{{ url_for('admin_events') }}" class="btn btn-outline-maroon btn-sm">
+      <i class="bi bi-calendar-event me-1"></i>Festive Events
+    </a>
     <a href="{{ url_for('staff_dashboard') }}" class="btn btn-outline-maroon btn-sm">
       <i class="bi bi-briefcase me-1"></i>Staff View
     </a>
