@@ -483,6 +483,10 @@ def review_is_verified(user_id, product_id):
         for order in orders
     )
 
+@app.route('/favicon.ico')
+def favicon():
+    return app.send_static_file('favicon.ico')
+
 # Home page
 @app.route('/')
 def home():
