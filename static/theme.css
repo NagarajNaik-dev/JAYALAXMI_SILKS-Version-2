@@ -10,6 +10,10 @@
 body {
   background-color: var(--cream); /* Elegant cream background for premium feel */
   color: #222;                    /* Dark text for readability */
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /*Navbar Styling*/
@@ -111,6 +115,7 @@ body {
   background-color: var(--maroon);
   color: #fff;
   padding: 36px 0 16px;
+  flex-shrink: 0;
 }
 .footer-maroon a {
   color: var(--gold);              /* Gold links in footer */

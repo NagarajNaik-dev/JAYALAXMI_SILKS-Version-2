@@ -1,0 +1,128 @@
+/* =========================================================================
+   JAYALAXMI SILKS PROGRESS-DRIVEN SPINNER (SCOPED WITH .jl- PREFIX)
+   ========================================================================= */
+
+.jl-spinner-host {
+  --jl-size: 140px;
+  --jl-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transition: opacity 0.2s ease;
+}
+
+.jl-spinner-host.jl-entering {
+  opacity: 0;
+}
+
+.jl-spinner-host.jl-fade {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Overlay: area (centered over positioned parent) */
+.jl-spinner-host.jl-overlay-area {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+
+/* Overlay: page (fixed, full viewport, blocks clicks while loading) */
+.jl-spinner-host.jl-overlay-page {
+  position: fixed;
+  inset: 0;
+  z-index: 150000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  pointer-events: auto;
+}
+
+/* Optional scrim (off by default) */
+.jl-spinner-host.jl-scrim {
+  background: rgba(20, 8, 12, 0.35);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.jl-spinner {
+  width: var(--jl-size);
+  aspect-ratio: 300 / 130;
+  filter: drop-shadow(0 1px 3px rgba(60, 25, 10, 0.35));
+  will-change: filter, opacity;
+}
+
+.jl-spinner svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.jl-spinner.jl-glow {
+  animation: jlBreathe 1.5s ease-in-out infinite;
+}
+
+@keyframes jlBreathe {
+  0%, 100% {
+    filter: drop-shadow(0 1px 3px rgba(60, 25, 10, 0.35))
+            drop-shadow(0 0 4px rgba(229, 178, 76, 0.15));
+  }
+  50% {
+    filter: drop-shadow(0 1px 3px rgba(60, 25, 10, 0.35))
+            drop-shadow(0 0 14px rgba(245, 208, 118, 0.6));
+  }
+}
+
+.jl-dot,
+.jl-spark {
+  opacity: 0;
+  transform-origin: 150px 65px;
+  transform: scale(0.2);
+  will-change: transform, opacity;
+}
+
+.jl-stroke {
+  opacity: 0;
+  will-change: stroke-dashoffset, opacity;
+}
+
+.jl-petal {
+  opacity: 0;
+  transform-origin: 0px 0px;
+  transform: scale(0);
+  will-change: transform, opacity;
+}
+
+.jl-aura {
+  opacity: 0;
+  transform-origin: 150px 65px;
+  transform: scale(0.75);
+  will-change: transform, opacity;
+}
+
+/* Reduced motion: static finished emblem, no progress or glow animation */
+.jl-spinner.jl-static .jl-dot,
+.jl-spinner.jl-static .jl-petal,
+.jl-spinner.jl-static .jl-stroke {
+  opacity: 1;
+  transform: none;
+  stroke-dashoffset: 0;
+}
+
+.jl-spinner.jl-static .jl-spark,
+.jl-spinner.jl-static .jl-aura {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jl-spinner.jl-glow {
+    animation: none;
+  }
+}

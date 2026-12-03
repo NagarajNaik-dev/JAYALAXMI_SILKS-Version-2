@@ -145,74 +145,6 @@
             </button>
           </td>
         </tr>
-
-        <!-- Order Inspector Modal -->
-        <div class="modal fade" id="orderModal{{ order.id }}" tabindex="-1" aria-labelledby="orderModalLabel{{ order.id }}" aria-hidden="true">
-          <div class="modal-dialog modal-lg">
-            <div class="modal-content">
-              <div class="modal-header bg-maroon text-white">
-                <h5 class="modal-title" id="orderModalLabel{{ order.id }}">Order #{{ order.id }} Details</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-              </div>
-              <div class="modal-body">
-                <div class="row mb-4">
-                  <div class="col-sm-6">
-                    <h6 class="mb-3">Customer Details:</h6>
-                    <div><strong>{{ order.customer_name }}</strong></div>
-                    <div>Email: {{ order.customer_email }}</div>
-                    <div>Phone: {{ order.customer_phone }}</div>
-                  </div>
-                  <div class="col-sm-6">
-                    <h6 class="mb-3">Shipping Address:</h6>
-                    <div>{{ order.shipping_address | replace('\n', '<br>') | safe }}</div>
-                  </div>
-                </div>
-
-                <div class="table-responsive">
-                  <table class="table table-bordered">
-                    <thead class="table-light">
-                      <tr>
-                        <th>Item Name</th>
-                        <th>Price</th>
-                        <th>Qty</th>
-                        <th>Size</th>
-                        <th>Subtotal</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {% for item in order.items %}
-                      <tr>
-                        <td>{{ item.name }}</td>
-                        <td>{{ item.price|currency }}</td>
-                        <td>{{ item.qty }}</td>
-                        <td>{{ item.size if item.size else '-' }}</td>
-                        <td>{{ (item.price * item.qty)|currency }}</td>
-                      </tr>
-                      {% endfor %}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <td colspan="4" class="text-end"><strong>Total:</strong></td>
-                        <td><strong>{{ order.total_amount|currency }}</strong></td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-                
-                <h6 class="mt-4">Status History Timeline:</h6>
-                <ul class="list-group list-group-flush mt-2">
-                  {% for event in order.status_history %}
-                  <li class="list-group-item d-flex justify-content-between align-items-center bg-light">
-                    <span><strong>{{ event.status }}</strong></span>
-                    <small class="text-muted">{{ event.timestamp }}</small>
-                  </li>
-                  {% endfor %}
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-
         {% endfor %}
       </tbody>
     </table>
@@ -223,4 +155,77 @@
   </div>
   {% endif %}
 </div>
+
+{% if orders %}
+<div id="adminOrderModalsContainer">
+  {% for order in orders %}
+  <!-- Order Inspector Modal -->
+  <div class="modal fade" id="orderModal{{ order.id }}" tabindex="-1" aria-labelledby="orderModalLabel{{ order.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header bg-maroon text-white">
+          <h5 class="modal-title" id="orderModalLabel{{ order.id }}">Order #{{ order.id }} Details</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row mb-4">
+            <div class="col-sm-6">
+              <h6 class="mb-3">Customer Details:</h6>
+              <div><strong>{{ order.customer_name }}</strong></div>
+              <div>Email: {{ order.customer_email }}</div>
+              <div>Phone: {{ order.customer_phone }}</div>
+            </div>
+            <div class="col-sm-6">
+              <h6 class="mb-3">Shipping Address:</h6>
+              <div>{{ order.shipping_address | replace('\n', '<br>') | safe }}</div>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-bordered">
+              <thead class="table-light">
+                <tr>
+                  <th>Item Name</th>
+                  <th>Price</th>
+                  <th>Qty</th>
+                  <th>Size</th>
+                  <th>Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in order.items %}
+                <tr>
+                  <td>{{ item.name }}</td>
+                  <td>{{ item.price|currency }}</td>
+                  <td>{{ item.qty }}</td>
+                  <td>{{ item.size if item.size else '-' }}</td>
+                  <td>{{ (item.price * item.qty)|currency }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="4" class="text-end"><strong>Total:</strong></td>
+                  <td><strong>{{ order.total_amount|currency }}</strong></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          
+          <h6 class="mt-4">Status History Timeline:</h6>
+          <ul class="list-group list-group-flush mt-2">
+            {% for event in order.status_history %}
+            <li class="list-group-item d-flex justify-content-between align-items-center bg-light">
+              <span><strong>{{ event.status }}</strong></span>
+              <small class="text-muted">{{ event.timestamp }}</small>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 {% endblock %}
