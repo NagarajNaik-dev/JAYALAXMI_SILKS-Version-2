@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/rating.html" import render_rating %}
 {% block content %}
 
 <!-- Cart heading -->
@@ -71,8 +72,124 @@
   <a href="{{ url_for('checkout') }}" class="btn btn-gold">Checkout</a>
 </div>
 {% else %}
-<!-- Message when cart is empty -->
-<div class="alert alert-warning premium-alert">Your cart is empty.</div>
+<!-- Empty cart state -->
+<section class="card border-0 shadow-sm bg-white p-4 p-md-5 text-center mb-4 rounded-3">
+  <div class="mx-auto mb-3 d-inline-flex align-items-center justify-content-center rounded-circle bg-light text-maroon" style="width: 72px; height: 72px; border: 1px solid rgba(128, 0, 0, 0.15);">
+    <i class="bi bi-bag-heart fs-1" aria-hidden="true"></i>
+  </div>
+  <h3 class="text-maroon fw-bold mb-2">Your cart is empty</h3>
+  <p class="text-muted mx-auto mb-4" style="max-width: 460px;">
+    Discover our silks, ethnic wear and more, picked for every occasion.
+  </p>
+
+  <div class="d-flex flex-column align-items-center gap-2 mb-4">
+    <a href="{{ url_for('home') }}#featured-picks" class="btn btn-gold btn-lg px-4 fw-semibold">
+      <i class="bi bi-stars me-1" aria-hidden="true"></i>Shop Now
+    </a>
+    {% if session.get('user_id') %}
+      <a href="{{ url_for('my_orders') }}" class="small text-muted text-decoration-underline mt-1">View your orders</a>
+    {% else %}
+      <a href="{{ url_for('login') }}" class="small text-muted text-decoration-underline mt-1">Log in to see your saved items</a>
+    {% endif %}
+  </div>
+
+  <!-- Category shortcuts (data-driven from nav_categories) -->
+  {% if nav_categories %}
+  <div class="pt-3 border-top">
+    <p class="small text-uppercase text-muted fw-semibold mb-3" style="letter-spacing: 0.08em;">Browse Categories</p>
+    <div class="d-flex flex-wrap justify-content-center gap-2">
+      {% for cat in nav_categories %}
+      <a href="{{ url_for(cat.endpoint) }}" class="btn btn-outline-maroon btn-sm px-3 py-2">
+        <i class="bi {{ cat.icon }} me-1" aria-hidden="true"></i>{{ cat.label }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+
+<!-- Compact active festive offer banner -->
+{% if active_banner_event %}
+<a href="{{ url_for('offers') }}" class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 mb-4 rounded-3 text-decoration-none text-white event-announcement-bar event-theme-{{ active_banner_event.theme }}">
+  <div class="d-flex align-items-center gap-2">
+    <i class="bi bi-tag-fill text-warning" aria-hidden="true"></i>
+    <span class="fw-semibold">
+      {{ active_banner_event.name }}{% if active_banner_event.web_discount_percent > 0 %}: {{ active_banner_event.web_discount_percent|int }}% off{% endif %}
+    </span>
+    {% if active_banner_event.headline %}
+      <span class="small text-white-50 d-none d-sm-inline">&mdash; {{ active_banner_event.headline }}</span>
+    {% endif %}
+  </div>
+  <span class="btn btn-sm btn-outline-light py-0 px-2 fw-semibold">Explore Offers &rarr;</span>
+</a>
+{% endif %}
+
+<!-- Recommended products -->
+{% if recommended_products and recommended_products|length > 0 %}
+<section class="mb-4" aria-labelledby="cart-recommendations-heading">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 id="cart-recommendations-heading" class="h4 text-maroon fw-bold mb-0">You may also like</h3>
+    <a href="{{ url_for('home') }}#featured-picks" class="small text-maroon text-decoration-none fw-semibold">Browse all &rarr;</a>
+  </div>
+  <div class="row g-3 g-md-4">
+    {% for p in recommended_products %}
+    {% set eff = effective_price(p) %}
+    {% set needs_sizing = (p.brand != 'Sarees' and p.category|lower != 'watches') %}
+    <div class="col-6 col-md-4 col-lg-3">
+      <div class="card category-card h-100 d-flex flex-column position-relative">
+        {% if eff.has_discount %}
+          <span class="badge bg-danger position-absolute top-0 end-0 m-2 shadow-sm" style="z-index: 2;">
+            -{{ eff.discount_percent|int }}%
+          </span>
+        {% endif %}
+        <a href="{{ url_for('product_detail', pid=p.id) }}" class="text-decoration-none text-dark">
+          <div style="aspect-ratio: 4 / 5; overflow: hidden; background-color: #f8f9fa;">
+            <img src="{{ p.img|product_image_url }}"
+                 onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
+                 alt="{{ p.name }}"
+                 width="300"
+                 height="375"
+                 loading="lazy"
+                 class="w-100 h-100"
+                 style="object-fit: cover;">
+          </div>
+        </a>
+        <div class="card-body p-3 d-flex flex-column">
+          <small class="text-muted text-uppercase d-block mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">
+            {{ p.brand }} &bull; {{ p.category }}
+          </small>
+          <h4 class="h6 card-title mb-1 product-name-clamp" title="{{ p.name }}">
+            <a href="{{ url_for('product_detail', pid=p.id) }}" class="text-decoration-none text-dark">
+              {{ p.name }}
+            </a>
+          </h4>
+          <div class="mb-2">
+            <span class="fw-bold text-maroon" style="font-size: 0.95rem;">{{ eff.final_price|currency }}</span>
+            {% if eff.has_discount %}
+              <span class="text-muted text-decoration-line-through small ms-1">{{ eff.original_price|currency }}</span>
+            {% endif %}
+          </div>
+          {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
+          <form method="post" action="{{ url_for('add_to_cart', pid=p.id) }}" class="mt-auto pt-2">
+            {% if needs_sizing %}
+              <select name="size" class="form-select form-select-sm mb-2" aria-label="Select size for {{ p.name }}" required>
+                <option value="S">Size: S</option>
+                <option value="M" selected>Size: M</option>
+                <option value="L">Size: L</option>
+                <option value="XL">Size: XL</option>
+              </select>
+            {% endif %}
+            <button type="submit" class="btn btn-sm btn-maroon w-100">
+              <i class="bi bi-cart-plus me-1" aria-hidden="true"></i>Add to Cart
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endif %}
 
 {% endblock %}

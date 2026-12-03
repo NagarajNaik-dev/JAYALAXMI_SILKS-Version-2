@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
+{% from "partials/catalog_delete_controls.html" import product_delete_control with context %}
 {% block content %}
 <!-- Page heading showing the brand name dynamically -->
 <h2 class="mb-3">{{ brand }} Collection (Menswear)</h2>
@@ -10,7 +11,8 @@
   <div class="col-md-4 mb-4">
     <div class="card premium-card h-100">
       <!-- Product image -->
-      <img src="{{ url_for('static', filename='images/' ~ p.img) }}"
+      <img src="{{ p.img|product_image_url }}"
+           onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
            class="card-img-top small-imgmen" alt="{{ p.name }}">
       
       <!-- Product details -->
@@ -26,6 +28,7 @@
         <!-- View details button -->
         <a href="{{ url_for('product_detail', pid=p.id) }}" 
            class="btn btn-maroon mt-auto">View Details</a>
+        {{ product_delete_control(p, extra_class='mt-2 w-100') }}
       </div>
     </div>
   </div>

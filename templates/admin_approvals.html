@@ -26,7 +26,7 @@
             {% for item in pending %}
             <tr>
               <td>
-                <img src="{{ url_for('static', filename='images/' ~ item.image_filename) }}" alt="Product Image" class="img-thumbnail" style="max-height: 80px; max-width: 80px; object-fit: cover;">
+                <img src="{{ item.image_filename|product_image_url }}" onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';" alt="{{ item.name }}" class="img-thumbnail" style="max-height: 80px; max-width: 80px; object-fit: cover;">
               </td>
               <td>
                 <h6 class="mb-1">{{ item.name }}</h6>
@@ -53,6 +53,67 @@
       {% else %}
       <div class="text-center py-5">
         <h4 class="text-muted">No pending product proposals.</h4>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Staff Deletion Requests Section -->
+<div class="row mt-5">
+  <div class="col-md-12">
+    <h3 class="text-maroon mb-3"><i class="bi bi-trash-fill me-2"></i>Staff Deletion Requests</h3>
+    <div class="card premium-card p-3">
+      {% if deletion_requests %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-maroon">
+            <tr>
+              <th>Request Type</th>
+              <th>Target Name</th>
+              <th>Parent Section / Category</th>
+              <th>Requested By</th>
+              <th>Reason</th>
+              <th>Timestamp</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for req in deletion_requests %}
+            <tr>
+              <td>
+                {% if req.request_type == 'DELETE_CATEGORY' %}
+                  <span class="badge bg-danger">Delete Category</span>
+                {% else %}
+                  <span class="badge bg-warning text-dark">Delete Product</span>
+                {% endif %}
+              </td>
+              <td class="fw-semibold">{{ req.target_name }}</td>
+              <td>{{ req.parent_section or '—' }}</td>
+              <td>{{ req.requested_by.name if req.requested_by else ('User #' ~ req.requested_by_id) }}</td>
+              <td>{{ req.reason or '—' }}</td>
+              <td class="small text-nowrap">{{ req.created_at.strftime('%Y-%m-%d %H:%M') if req.created_at else '—' }}</td>
+              <td class="text-end text-nowrap">
+                <form method="post" action="{{ url_for('handle_deletion_request', req_id=req.id, action='approve') }}" class="d-inline"
+                      onsubmit="return confirm('Approve and permanently delete {{ req.target_name|e }}?');">
+                  <button type="submit" class="btn btn-sm btn-danger">
+                    <i class="bi bi-check-circle me-1"></i>Approve &amp; Delete
+                  </button>
+                </form>
+                <form method="post" action="{{ url_for('handle_deletion_request', req_id=req.id, action='reject') }}" class="d-inline">
+                  <button type="submit" class="btn btn-sm btn-outline-secondary">
+                    <i class="bi bi-x-circle me-1"></i>Reject
+                  </button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="text-center py-4">
+        <h5 class="text-muted mb-0">No pending deletion requests.</h5>
       </div>
       {% endif %}
     </div>

@@ -1,0 +1,55 @@
+{% if session.get('user_role') == 'staff' %}
+<div class="modal fade" id="requestDeletionModal" tabindex="-1" aria-labelledby="requestDeletionModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="post" action="{{ url_for('staff_request_deletion') }}" class="modal-content">
+      <div class="modal-header bg-maroon text-white">
+        <h5 class="modal-title" id="requestDeletionModalLabel">
+          <i class="bi bi-trash me-2"></i>Request Deletion
+        </h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" name="request_type" id="rdReqType">
+        <input type="hidden" name="target_id" id="rdTargetId">
+        <input type="hidden" name="target_name" id="rdTargetName">
+        <input type="hidden" name="parent_section" id="rdParentSection">
+
+        <p class="mb-2">
+          Submit a deletion request to Admin for <strong id="rdDisplayTarget"></strong>
+          <span class="text-muted small d-block" id="rdDisplaySection"></span>
+        </p>
+        <div class="mb-0">
+          <label for="rdReason" class="form-label small fw-semibold">Reason (optional)</label>
+          <textarea id="rdReason" name="reason" rows="2" maxlength="500" class="form-control" placeholder="e.g., Discontinued item, duplicate entry..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-maroon btn-sm">Submit Request</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var modalEl = document.getElementById('requestDeletionModal');
+  if (!modalEl) return;
+  modalEl.addEventListener('show.bs.modal', function (event) {
+    var btn = event.relatedTarget;
+    if (!btn) return;
+    var reqType = btn.getAttribute('data-req-type') || '';
+    var targetId = btn.getAttribute('data-target-id') || '';
+    var targetName = btn.getAttribute('data-target-name') || '';
+    var parentSection = btn.getAttribute('data-parent-section') || '';
+
+    document.getElementById('rdReqType').value = reqType;
+    document.getElementById('rdTargetId').value = targetId;
+    document.getElementById('rdTargetName').value = targetName;
+    document.getElementById('rdParentSection').value = parentSection;
+    document.getElementById('rdDisplayTarget').textContent = targetName;
+    document.getElementById('rdDisplaySection').textContent = parentSection ? ('Section: ' + parentSection) : '';
+    document.getElementById('rdReason').value = '';
+  });
+});
+</script>
+{% endif %}

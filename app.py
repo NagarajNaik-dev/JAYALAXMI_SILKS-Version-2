@@ -2,8 +2,8 @@
 # Flask for web framework, render_template for HTML pages,
 # request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
 # models.py holds our database setup and User/Feedback models.
-from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file
-from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify
+from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct, DeletionRequest
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 from authlib.integrations.flask_client import OAuth
@@ -13,6 +13,7 @@ from functools import wraps
 import os
 import datetime
 import io
+import uuid
 from sqlalchemy import case, or_
 from PIL import Image, ImageOps, UnidentifiedImageError
 from decimal import Decimal, ROUND_HALF_UP
@@ -322,6 +323,14 @@ def inject_cart_count():
 
     return {"cart_count": sum(item['qty'] for item in cart)}
 
+NAV_CATEGORIES = [
+    {"label": "Menswear", "endpoint": "menswear", "icon": "bi-person-standing"},
+    {"label": "Womenswear", "endpoint": "womenswear", "icon": "bi-bag-heart"},
+    {"label": "Kidswear", "endpoint": "kidswear", "icon": "bi-stars"},
+    {"label": "Watches", "endpoint": "watches", "icon": "bi-watch"},
+    {"label": "Offline Store", "endpoint": "offline_store", "icon": "bi-shop"},
+]
+
 @app.context_processor
 def inject_store_constants():
     return {
@@ -331,12 +340,128 @@ def inject_store_constants():
         "get_order_item_snapshot": get_order_item_snapshot,
         "active_banner_event": get_active_banner_event(),
         "live_events": get_live_events(),
-        "MAX_WEB_DISCOUNT_PERCENT": MAX_WEB_DISCOUNT_PERCENT
+        "MAX_WEB_DISCOUNT_PERCENT": MAX_WEB_DISCOUNT_PERCENT,
+        "nav_categories": NAV_CATEGORIES
     }
 
 @app.template_filter('effective_price')
 def effective_price_filter(product):
     return effective_price(product)
+
+PRODUCT_PLACEHOLDER_STATIC = 'images/product-placeholder.svg'
+ALLOWED_PRODUCT_IMAGE_EXTS = {'jpg', 'jpeg', 'png', 'webp'}
+MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
+
+def normalize_product_image_ref(img_value):
+    """Normalize a stored Product.img value into ('url', url) or ('local', rel_path) or None."""
+    if img_value is None:
+        return None
+    raw = str(img_value).strip()
+    if not raw or raw.lower() in ('none', 'null'):
+        return None
+    normalized = raw.replace('\\', '/')
+    if normalized.startswith(('http://', 'https://')):
+        return ('url', normalized)
+    for prefix in ('/static/images/', 'static/images/', '/uploads/', 'uploads/', '/'):
+        if normalized.startswith(prefix):
+            normalized = normalized[len(prefix):]
+    normalized = normalized.lstrip('/')
+    if not normalized or '..' in normalized.split('/'):
+        return None
+    return ('local', normalized)
+
+def resolve_product_image_disk_path(img_value):
+    """Return (disk_path, resolved_rel_path) if the local image file exists and is non-empty, else (None, None)."""
+    ref = normalize_product_image_ref(img_value)
+    if not ref or ref[0] != 'local':
+        return None, None
+    rel_path = ref[1]
+    images_dir = os.path.join(app.static_folder, 'images')
+    candidate = os.path.join(images_dir, rel_path)
+    if os.path.isfile(candidate) and os.path.getsize(candidate) > 0:
+        return candidate, rel_path
+    # Case-insensitive fallback within static/images
+    if '/' not in rel_path and os.path.isdir(images_dir):
+        target_lower = rel_path.lower()
+        try:
+            for entry in os.listdir(images_dir):
+                if entry.lower() == target_lower:
+                    ci_path = os.path.join(images_dir, entry)
+                    if os.path.isfile(ci_path) and os.path.getsize(ci_path) > 0:
+                        return ci_path, entry
+        except OSError:
+            pass
+    return None, None
+
+@app.template_filter('product_image_url')
+def product_image_url(img_value):
+    """Return a safe, encoded URL for a product image, or the on-brand placeholder if missing."""
+    ref = normalize_product_image_ref(img_value)
+    if not ref:
+        return url_for('static', filename=PRODUCT_PLACEHOLDER_STATIC)
+    if ref[0] == 'url':
+        return ref[1]
+    _, resolved_rel = resolve_product_image_disk_path(img_value)
+    if not resolved_rel:
+        return url_for('static', filename=PRODUCT_PLACEHOLDER_STATIC)
+    return url_for('static', filename=f'images/{resolved_rel}')
+
+@app.context_processor
+def inject_image_helpers():
+    pending_products = set()
+    pending_categories = set()
+    if session.get('user_role') in ('admin', 'staff'):
+        try:
+            reqs = DeletionRequest.query.filter_by(status='Pending').all()
+            for r in reqs:
+                if r.request_type == 'DELETE_PRODUCT' and r.target_id is not None:
+                    pending_products.add(r.target_id)
+                elif r.request_type == 'DELETE_CATEGORY' and r.parent_section and r.target_name:
+                    pending_categories.add((r.parent_section.lower(), r.target_name.lower()))
+        except Exception:
+            pass
+    return {
+        "product_image_url": product_image_url,
+        "product_placeholder_url": url_for('static', filename=PRODUCT_PLACEHOLDER_STATIC),
+        "pending_deletion_products": pending_products,
+        "pending_deletion_categories": pending_categories,
+    }
+
+def save_uploaded_product_image(file_storage, prefix=""):
+    """Validate and save an uploaded product image under a safe ASCII UUID filename."""
+    if not file_storage or not file_storage.filename:
+        raise ValueError("A product image is required.")
+    ext = os.path.splitext(file_storage.filename)[1].lstrip('.').lower()
+    if ext not in ALLOWED_PRODUCT_IMAGE_EXTS:
+        raise ValueError("Unsupported image type. Please upload a JPG, JPEG, PNG, or WEBP image.")
+    raw_bytes = file_storage.read()
+    if not raw_bytes:
+        raise ValueError("The uploaded image file is empty.")
+    if len(raw_bytes) > MAX_PRODUCT_IMAGE_BYTES:
+        raise ValueError("Image size must be 5 MB or smaller.")
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img_check:
+            img_check.verify()
+    except (UnidentifiedImageError, Exception):
+        raise ValueError("The selected file is not a valid or readable image.")
+
+    images_dir = os.path.join(app.static_folder, 'images')
+    os.makedirs(images_dir, exist_ok=True)
+    filename = f"{prefix}{uuid.uuid4().hex}.{ext}"
+    dest_path = os.path.join(images_dir, filename)
+    try:
+        with open(dest_path, 'wb') as out_f:
+            out_f.write(raw_bytes)
+        if not os.path.isfile(dest_path) or os.path.getsize(dest_path) <= 0:
+            raise IOError("Written file missing or empty.")
+    except Exception as exc:
+        if os.path.exists(dest_path):
+            try:
+                os.remove(dest_path)
+            except OSError:
+                pass
+        raise ValueError(f"Failed to save product image: {exc}")
+    return filename
 
 # Jinja template filters for clean, professional currency formatting
 @app.template_filter('currency')
@@ -413,6 +538,40 @@ def get_featured_products(limit=6):
             seen_ids.add(f.id)
 
     return featured
+
+def get_recommended_products(exclude_ids=None, limit=8):
+    """
+    Recommend up to `limit` catalog products using a single lightweight query:
+    1) Active-offer (non-premium) products first,
+    2) Newest arrivals (created_at desc, id desc),
+    excluding any IDs already in `exclude_ids`.
+    """
+    exclude_set = set(exclude_ids or [])
+    live_event_ids = [ev.id for ev in get_live_events()]
+    offer_product_ids = set()
+    if live_event_ids:
+        offer_rows = (
+            db.session.query(EventProduct.product_id)
+            .filter(EventProduct.event_id.in_(live_event_ids))
+            .distinct()
+            .all()
+        )
+        offer_product_ids = {row[0] for row in offer_rows}
+
+    query = Product.query
+    if exclude_set:
+        query = query.filter(~Product.id.in_(exclude_set))
+
+    if offer_product_ids:
+        offer_rank = db.case(
+            (db.and_(Product.id.in_(offer_product_ids), Product.is_premium.is_(False)), 0),
+            else_=1
+        )
+        query = query.order_by(offer_rank.asc(), Product.created_at.desc(), Product.id.desc())
+    else:
+        query = query.order_by(Product.created_at.desc(), Product.id.desc())
+
+    return query.limit(limit).all()
 
 def product_rating_map(product_ids):
     if not product_ids:
@@ -754,12 +913,21 @@ def view_cart():
 
     final_total = round(subtotal - discount, 2)
 
+    recommended_products = []
+    ratings = {}
+    if not cart:
+        exclude_ids = [item.get('id') for item in cart if item.get('id')]
+        recommended_products = get_recommended_products(exclude_ids=exclude_ids, limit=8)
+        ratings = product_rating_map([p.id for p in recommended_products])
+
     return render_template(
         "cart.html",
         cart=cart,
         subtotal=subtotal,
         discount=discount,
-        final_total=final_total
+        final_total=final_total,
+        recommended_products=recommended_products,
+        ratings=ratings
     )
 # Remove an item from cart.
 @app.route('/remove_item/<int:pid>')
@@ -1093,13 +1261,20 @@ def admin_dashboard():
     orders = Order.query.order_by(Order.id.desc()).all()
     user_count = User.query.count()
     staff_count = User.query.filter_by(role='staff').count()
-    pending_approvals_count = PendingProduct.query.filter_by(status='pending').count()
+    pending_approvals_count = (
+        PendingProduct.query.filter_by(status='pending').count()
+        + DeletionRequest.query.filter_by(status='Pending').count()
+    )
+    feedback_entries = Feedback.query.order_by(Feedback.created_at.desc(), Feedback.id.desc()).all()
+    unread_feedback_count = Feedback.query.filter_by(status='Unread').count()
     return render_template(
         "admin_dashboard.html",
         orders=orders,
         user_count=user_count,
         staff_count=staff_count,
-        pending_approvals_count=pending_approvals_count
+        pending_approvals_count=pending_approvals_count,
+        feedback_entries=feedback_entries,
+        unread_feedback_count=unread_feedback_count
     )
 
 @app.route('/admin/order/<int:order_id>/status', methods=['POST'])
@@ -1516,14 +1691,53 @@ def staff_dashboard():
     products_count = Product.query.count()
     pending_proposals_count = PendingProduct.query.filter_by(status='pending').count()
     recent_orders = Order.query.order_by(Order.id.desc()).limit(10).all()
+    feedback_entries = Feedback.query.order_by(Feedback.created_at.desc(), Feedback.id.desc()).all()
+    unread_feedback_count = Feedback.query.filter_by(status='Unread').count()
     return render_template(
         'staff_dashboard.html',
         orders_count=orders_count,
         pending_orders_count=pending_orders_count,
         products_count=products_count,
         pending_proposals_count=pending_proposals_count,
-        recent_orders=recent_orders
+        recent_orders=recent_orders,
+        feedback_entries=feedback_entries,
+        unread_feedback_count=unread_feedback_count
     )
+
+@app.route('/staff/api/feedback')
+@staff_required
+def api_staff_feedback():
+    entries = Feedback.query.order_by(Feedback.created_at.desc(), Feedback.id.desc()).all()
+    return jsonify([
+        {
+            "id": fb.id,
+            "name": fb.name,
+            "email": fb.email,
+            "message": fb.message,
+            "status": fb.status,
+            "created_at": fb.created_at.strftime('%Y-%m-%d %H:%M') if fb.created_at else None,
+        }
+        for fb in entries
+    ])
+
+@app.route('/staff/feedback/<int:feedback_id>/review', methods=['POST'])
+@staff_required
+def mark_feedback_reviewed(feedback_id):
+    fb = Feedback.query.get_or_404(feedback_id)
+    fb.status = 'Reviewed'
+    db.session.commit()
+    flash(f"Feedback #{fb.id} marked as Reviewed.", "success")
+    fallback = url_for('admin_dashboard' if session.get('user_role') == 'admin' else 'staff_dashboard')
+    return redirect((request.referrer or fallback) + '#customer-feedback')
+
+@app.route('/admin/feedback/<int:feedback_id>/delete', methods=['POST'])
+@admin_required
+def delete_feedback_entry(feedback_id):
+    fb = Feedback.query.get_or_404(feedback_id)
+    db.session.delete(fb)
+    db.session.commit()
+    flash(f"Feedback #{feedback_id} deleted.", "success")
+    return redirect((request.referrer or url_for('admin_dashboard')) + '#customer-feedback')
 
 @app.route('/staff/add-product', methods=['GET', 'POST'])
 @staff_required
@@ -1547,15 +1761,11 @@ def staff_add_product():
             flash("Please provide a valid positive price.", "warning")
             return redirect(url_for('staff_add_product'))
 
-        if not image or not image.filename:
-            flash("A product image is required.", "warning")
+        try:
+            filename = save_uploaded_product_image(image)
+        except ValueError as err:
+            flash(str(err), "warning")
             return redirect(url_for('staff_add_product'))
-
-        raw_filename = secure_filename(image.filename)
-        timestamp = datetime.datetime.utcnow().strftime('%Y%m%d%H%M%S')
-        filename = f"{timestamp}_{raw_filename}"
-        image_dest = os.path.join(app.static_folder, 'images', filename)
-        image.save(image_dest)
 
         # Directly insert into Product catalog (immediately live)
         new_product = Product(
@@ -1760,28 +1970,189 @@ def propose_product():
         price = request.form.get('price')
         image = request.files.get('image')
         
-        if image and image.filename:
-            raw_filename = secure_filename(image.filename)
-            timestamp = datetime.datetime.utcnow().strftime('%Y%m%d%H%M%S')
-            filename = f"prop_{timestamp}_{raw_filename}"
-            image.save(os.path.join(app.static_folder, 'images', filename))
-            
-            proposal = PendingProduct(
-                name=name, category=category, brand=brand, 
-                price=float(price), image_filename=filename, 
-                proposed_by_id=session['user_id']
-            )
-            db.session.add(proposal)
-            db.session.commit()
-            flash("Product proposed successfully! Waiting for Admin approval.", "success")
+        try:
+            filename = save_uploaded_product_image(image, prefix="prop_")
+        except ValueError as err:
+            flash(str(err), "warning")
             return redirect(url_for('propose_product'))
+
+        proposal = PendingProduct(
+            name=name, category=category, brand=brand,
+            price=float(price), image_filename=filename,
+            proposed_by_id=session['user_id']
+        )
+        db.session.add(proposal)
+        db.session.commit()
+        flash("Product proposed successfully! Waiting for Admin approval.", "success")
+        return redirect(url_for('propose_product'))
     return render_template('propose_product.html')
 
 @app.route('/admin/approvals')
 @admin_required
 def admin_approvals():
     pending = PendingProduct.query.filter_by(status='pending').all()
-    return render_template('admin_approvals.html', pending=pending)
+    deletion_requests = (
+        DeletionRequest.query.filter_by(status='Pending')
+        .order_by(DeletionRequest.created_at.desc(), DeletionRequest.id.desc())
+        .all()
+    )
+    return render_template('admin_approvals.html', pending=pending, deletion_requests=deletion_requests)
+
+def _cleanup_unreferenced_product_image(img_filename):
+    """Remove a local image file from static/images only if no Product or PendingProduct still references it."""
+    if not img_filename:
+        return
+    ref = normalize_product_image_ref(img_filename)
+    if not ref or ref[0] != 'local':
+        return
+    rel_path = ref[1]
+    still_used_prod = Product.query.filter(Product.img == img_filename).first()
+    still_used_pend = PendingProduct.query.filter(PendingProduct.image_filename == img_filename).first()
+    if still_used_prod or still_used_pend:
+        return
+    candidate = os.path.join(app.static_folder, 'images', rel_path)
+    if os.path.isfile(candidate):
+        try:
+            os.remove(candidate)
+        except OSError:
+            pass
+
+def delete_product_safely(product):
+    """Delete a Product and its dependent EventProduct/ProductReview rows cleanly."""
+    img_name = product.img
+    EventProduct.query.filter_by(product_id=product.id).delete(synchronize_session=False)
+    ProductReview.query.filter_by(product_id=product.id).delete(synchronize_session=False)
+    db.session.delete(product)
+    db.session.flush()
+    _cleanup_unreferenced_product_image(img_name)
+
+def delete_category_safely(category_name, brand_name):
+    """Delete all products in a (category, brand) pair cleanly without FK errors."""
+    items = Product.query.filter(
+        db.func.lower(Product.category) == category_name.strip().lower(),
+        db.func.lower(Product.brand) == brand_name.strip().lower(),
+    ).all()
+    count = len(items)
+    for item in items:
+        delete_product_safely(item)
+    return count
+
+@app.route('/staff/catalog')
+@staff_required
+def staff_catalog():
+    cat_rows = (
+        db.session.query(Product.category, Product.brand, db.func.count(Product.id))
+        .group_by(Product.category, Product.brand)
+        .order_by(Product.category.asc(), Product.brand.asc())
+        .all()
+    )
+    categories = [
+        {"category": c, "brand": b, "count": cnt}
+        for c, b, cnt in cat_rows
+    ]
+    products = Product.query.order_by(Product.category.asc(), Product.brand.asc(), Product.id.asc()).all()
+    return render_template('staff_catalog.html', categories=categories, products=products)
+
+@app.route('/admin/delete-product/<int:pid>', methods=['POST'])
+@admin_required
+def admin_delete_product(pid):
+    product = Product.query.get_or_404(pid)
+    name = product.name
+    delete_product_safely(product)
+    DeletionRequest.query.filter_by(request_type='DELETE_PRODUCT', target_id=pid, status='Pending').update(
+        {"status": "Approved"}, synchronize_session=False
+    )
+    db.session.commit()
+    flash(f"Product '{name}' has been permanently deleted.", "success")
+    return redirect(request.referrer or url_for('staff_catalog'))
+
+@app.route('/admin/delete-category', methods=['POST'])
+@admin_required
+def admin_delete_category():
+    category_name = request.form.get('category', '').strip()
+    brand_name = request.form.get('brand', '').strip()
+    if not category_name or not brand_name:
+        flash("Invalid category selection.", "warning")
+        return redirect(request.referrer or url_for('staff_catalog'))
+    deleted_count = delete_category_safely(category_name, brand_name)
+    DeletionRequest.query.filter(
+        DeletionRequest.request_type == 'DELETE_CATEGORY',
+        db.func.lower(DeletionRequest.parent_section) == category_name.lower(),
+        db.func.lower(DeletionRequest.target_name) == brand_name.lower(),
+        DeletionRequest.status == 'Pending',
+    ).update({"status": "Approved"}, synchronize_session=False)
+    db.session.commit()
+    flash(f"Category '{brand_name}' ({category_name}) and {deleted_count} product(s) deleted.", "success")
+    return redirect(request.referrer or url_for('staff_catalog'))
+
+@app.route('/staff/request-deletion', methods=['POST'])
+@staff_required
+def staff_request_deletion():
+    req_type = request.form.get('request_type', '').strip()
+    target_id_raw = request.form.get('target_id', '').strip()
+    target_name = request.form.get('target_name', '').strip()
+    parent_section = request.form.get('parent_section', '').strip()
+    reason = request.form.get('reason', '').strip()[:500] or None
+
+    if req_type not in ('DELETE_PRODUCT', 'DELETE_CATEGORY') or not target_name:
+        flash("Invalid deletion request.", "warning")
+        return redirect(request.referrer or url_for('staff_catalog'))
+
+    target_id = None
+    if req_type == 'DELETE_PRODUCT':
+        try:
+            target_id = int(target_id_raw)
+        except ValueError:
+            flash("Invalid product ID.", "warning")
+            return redirect(request.referrer or url_for('staff_catalog'))
+        existing = DeletionRequest.query.filter_by(
+            request_type='DELETE_PRODUCT', target_id=target_id, status='Pending'
+        ).first()
+    else:
+        existing = DeletionRequest.query.filter(
+            DeletionRequest.request_type == 'DELETE_CATEGORY',
+            db.func.lower(DeletionRequest.parent_section) == parent_section.lower(),
+            db.func.lower(DeletionRequest.target_name) == target_name.lower(),
+            DeletionRequest.status == 'Pending',
+        ).first()
+
+    if existing:
+        flash("A deletion request for this item is already pending Admin review.", "info")
+        return redirect(request.referrer or url_for('staff_catalog'))
+
+    req = DeletionRequest(
+        request_type=req_type,
+        target_id=target_id,
+        target_name=target_name,
+        parent_section=parent_section or None,
+        requested_by_id=session['user_id'],
+        reason=reason,
+        status='Pending',
+    )
+    db.session.add(req)
+    db.session.commit()
+    flash(f"Deletion request submitted for '{target_name}'.", "success")
+    return redirect(request.referrer or url_for('staff_catalog'))
+
+@app.route('/admin/deletion-requests/<int:req_id>/<action>', methods=['POST'])
+@admin_required
+def handle_deletion_request(req_id, action):
+    req = DeletionRequest.query.get_or_404(req_id)
+    if action == 'approve':
+        if req.request_type == 'DELETE_PRODUCT' and req.target_id is not None:
+            product = Product.query.get(req.target_id)
+            if product:
+                delete_product_safely(product)
+        elif req.request_type == 'DELETE_CATEGORY' and req.parent_section and req.target_name:
+            delete_category_safely(req.parent_section, req.target_name)
+        req.status = 'Approved'
+        db.session.commit()
+        flash(f"Approved and permanently deleted '{req.target_name}'.", "success")
+    elif action == 'reject':
+        req.status = 'Rejected'
+        db.session.commit()
+        flash(f"Deletion request for '{req.target_name}' was rejected.", "info")
+    return redirect(url_for('admin_approvals'))
 
 @app.route('/admin/approvals/<int:pid>/<action>', methods=['POST'])
 @admin_required
@@ -1810,6 +2181,12 @@ def update_approval(pid, action):
 with app.app_context():
     try:
         db.create_all()
+        inspector = db.inspect(db.engine)
+        if 'feedback' in inspector.get_table_names():
+            cols = {c['name'] for c in inspector.get_columns('feedback')}
+            if 'status' not in cols:
+                db.session.execute(db.text("ALTER TABLE feedback ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'Unread'"))
+                db.session.commit()
     except Exception as e:
         app.logger.warning(
             f"Warning: db.create_all() encountered an error during startup: {e}. "

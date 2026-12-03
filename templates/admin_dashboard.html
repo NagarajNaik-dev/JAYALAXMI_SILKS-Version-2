@@ -18,6 +18,15 @@
     <a href="{{ url_for('admin_events') }}" class="btn btn-outline-maroon btn-sm">
       <i class="bi bi-calendar-event me-1"></i>Festive Events
     </a>
+    <a href="{{ url_for('staff_catalog') }}" class="btn btn-outline-maroon btn-sm">
+      <i class="bi bi-grid me-1"></i>Catalog &amp; Categories
+    </a>
+    <a href="#customer-feedback" class="btn btn-outline-maroon btn-sm">
+      <i class="bi bi-chat-dots me-1"></i>Customer Feedback
+      {% if unread_feedback_count and unread_feedback_count > 0 %}
+        <span class="badge bg-danger ms-1">{{ unread_feedback_count }}</span>
+      {% endif %}
+    </a>
     <a href="{{ url_for('staff_dashboard') }}" class="btn btn-outline-maroon btn-sm">
       <i class="bi bi-briefcase me-1"></i>Staff View
     </a>
@@ -228,4 +237,6 @@
   {% endfor %}
 </div>
 {% endif %}
+
+{% include "partials/customer_feedback_section.html" %}
 {% endblock %}

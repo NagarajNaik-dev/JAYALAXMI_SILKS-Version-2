@@ -157,12 +157,9 @@
       <div class="collapse navbar-collapse" id="nav">
         <ul class="navbar-nav ms-auto mb-2 mb-lg-0 align-items-lg-center">
           <!-- Category links -->
-          <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('menswear') }}">Menswear</a></li>
-          <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('womenswear') }}">Womenswear</a></li>
-          <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('kidswear') }}">Kidswear</a></li>
-          <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('watches') }}">Watches</a></li>
-          <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('offline_store') }}">Offline Store</a>
-          </li>
+          {% for cat in nav_categories %}
+          <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for(cat.endpoint) }}">{{ cat.label }}</a></li>
+          {% endfor %}
           <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('feedback') }}">Feedback</a></li>
           <li class="nav-item"><a class="nav-link text-nowrap {% if active_banner_event %}text-warning fw-semibold{% endif %}" href="{{ url_for('offers') }}"><i class="bi bi-tag-fill me-1"></i>Offers</a></li>
 
@@ -313,6 +310,7 @@
       }, 4000);
     });
   </script>
+  {% include "partials/request_deletion_modal.html" %}
   <!-- Bootstrap JS bundle -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
   <!-- Reusable progress-driven spinner -->

@@ -52,7 +52,8 @@
               {% endif %}
               <a href="{{ url_for('product_detail', pid=p.id) }}" class="text-decoration-none text-dark">
                 <div style="height: 220px; overflow: hidden; background-color: #f8f9fa;">
-                  <img src="{{ url_for('static', filename='images/' ~ p.img) }}" 
+                  <img src="{{ p.img|product_image_url }}" 
+                       onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
                        class="w-100 h-100" 
                        style="object-fit: cover; transition: transform 0.3s ease;"
                        alt="{{ p.name }}"

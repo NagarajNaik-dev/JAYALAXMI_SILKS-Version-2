@@ -3,8 +3,9 @@
 <div class="row mt-4">
   <div class="col-md-6 mb-4 text-center">
     <!-- Product image -->
-    <img src="{{ url_for('static', filename='images/' ~ product.img) }}" 
-         class="img-fluid rounded premium-card" alt="{{ product.name }}" style="max-height: 500px; object-fit: contain;">
+    <img src="{{ product.img|product_image_url }}" 
+         onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
+         class="img-fluid rounded premium-card" alt="{{ product.name }}" style="max-height: 500px; min-height: 320px; object-fit: contain; background-color: var(--cream);">
   </div>
   
   <div class="col-md-6 mb-4">

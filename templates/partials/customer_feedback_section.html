@@ -1,0 +1,117 @@
+<!-- Customer Feedback Management Section -->
+<div id="customer-feedback" class="mt-5">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h4 class="text-maroon mb-0">
+      <i class="bi bi-chat-left-text-fill me-2"></i>Customer Feedback
+      {% if unread_feedback_count and unread_feedback_count > 0 %}
+        <span class="badge bg-danger ms-1">{{ unread_feedback_count }} Unread</span>
+      {% endif %}
+    </h4>
+    <span class="small text-muted">{{ feedback_entries|length if feedback_entries else 0 }} total submission(s)</span>
+  </div>
+
+  <div class="card premium-card p-3">
+    {% if feedback_entries and feedback_entries|length > 0 %}
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-maroon">
+          <tr>
+            <th>ID</th>
+            <th>Customer</th>
+            <th>Message</th>
+            <th>Date</th>
+            <th>Status</th>
+            <th class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fb in feedback_entries %}
+          <tr>
+            <td><strong>#{{ fb.id }}</strong></td>
+            <td>
+              <div class="fw-semibold">{{ fb.name }}</div>
+              <small class="text-muted">{{ fb.email }}</small>
+            </td>
+            <td style="max-width: 320px;">
+              <div class="text-truncate" title="{{ fb.message }}">{{ fb.message }}</div>
+            </td>
+            <td class="small text-nowrap">{{ fb.created_at.strftime('%Y-%m-%d %H:%M') if fb.created_at else '—' }}</td>
+            <td>
+              {% if fb.status == 'Reviewed' %}
+                <span class="badge bg-success">Reviewed</span>
+              {% else %}
+                <span class="badge bg-warning text-dark">Unread</span>
+              {% endif %}
+            </td>
+            <td class="text-end text-nowrap">
+              <button type="button" class="btn btn-sm btn-gold" data-bs-toggle="modal" data-bs-target="#feedbackModal{{ fb.id }}">
+                <i class="bi bi-eye me-1"></i>View
+              </button>
+              {% if fb.status != 'Reviewed' %}
+              <form method="post" action="{{ url_for('mark_feedback_reviewed', feedback_id=fb.id) }}" class="d-inline">
+                <button type="submit" class="btn btn-sm btn-outline-maroon">
+                  <i class="bi bi-check2 me-1"></i>Mark as Reviewed
+                </button>
+              </form>
+              {% endif %}
+              {% if session.get('user_role') == 'admin' %}
+              <form method="post" action="{{ url_for('delete_feedback_entry', feedback_id=fb.id) }}" class="d-inline" onsubmit="return confirm('Delete feedback #{{ fb.id }}?');">
+                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete feedback">
+                  <i class="bi bi-trash"></i>
+                </button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="text-center py-4">
+      <p class="text-muted mb-0">No customer feedback submitted yet.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{% if feedback_entries and feedback_entries|length > 0 %}
+<div>
+  {% for fb in feedback_entries %}
+  <div class="modal fade" id="feedbackModal{{ fb.id }}" tabindex="-1" aria-labelledby="feedbackModalLabel{{ fb.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header bg-maroon text-white">
+          <h5 class="modal-title" id="feedbackModalLabel{{ fb.id }}">
+            <i class="bi bi-chat-dots me-2"></i>Feedback #{{ fb.id }}
+          </h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <div class="fw-semibold">{{ fb.name }}</div>
+            <div class="small text-muted">{{ fb.email }}</div>
+            <div class="small text-muted mt-1">
+              Submitted: {{ fb.created_at.strftime('%Y-%m-%d %H:%M') if fb.created_at else '—' }}
+              &bull;
+              <span class="badge {{ 'bg-success' if fb.status == 'Reviewed' else 'bg-warning text-dark' }}">{{ fb.status }}</span>
+            </div>
+          </div>
+          <div class="p-3 bg-light rounded-3 border" style="white-space: pre-wrap; word-break: break-word;">{{ fb.message }}</div>
+        </div>
+        <div class="modal-footer">
+          {% if fb.status != 'Reviewed' %}
+          <form method="post" action="{{ url_for('mark_feedback_reviewed', feedback_id=fb.id) }}" class="d-inline">
+            <button type="submit" class="btn btn-maroon btn-sm">
+              <i class="bi bi-check2-circle me-1"></i>Mark as Reviewed
+            </button>
+          </form>
+          {% endif %}
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}

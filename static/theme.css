@@ -177,13 +177,15 @@ body {
   }
 }
 
-.small-img {
+.small-img,
+.small-imgmen,
+.product-card-img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
   max-height: 500px;
-  object-fit: contain;
-}
-.small-imgmen {
-  max-height: 500px;
-  object-fit: contain;
+  object-fit: cover;
+  background-color: var(--cream);
+  display: block;
 }
 
 /* Restyled Category & Featured Cards */

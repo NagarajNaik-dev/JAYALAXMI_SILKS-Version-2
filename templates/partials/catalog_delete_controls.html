@@ -1,0 +1,57 @@
+{% macro product_delete_control(product, extra_class='') %}
+  {% if session.get('user_role') == 'admin' %}
+    <form method="post" action="{{ url_for('admin_delete_product', pid=product.id) }}" class="d-inline {{ extra_class }}"
+          onsubmit="return confirm('Are you sure you want to permanently delete {{ product.name|e }}?');">
+      <button type="submit" class="btn btn-sm btn-outline-danger">
+        <i class="bi bi-trash me-1"></i>Delete
+      </button>
+    </form>
+  {% elif session.get('user_role') == 'staff' %}
+    {% if product.id in pending_deletion_products %}
+      <span class="badge bg-warning text-dark {{ extra_class }}" aria-disabled="true">
+        <i class="bi bi-hourglass-split me-1"></i>Deletion Pending
+      </span>
+    {% else %}
+      <button type="button"
+              class="btn btn-sm btn-outline-danger {{ extra_class }}"
+              data-bs-toggle="modal"
+              data-bs-target="#requestDeletionModal"
+              data-req-type="DELETE_PRODUCT"
+              data-target-id="{{ product.id }}"
+              data-target-name="{{ product.name }}"
+              data-parent-section="{{ product.category }} &gt; {{ product.brand }}">
+        <i class="bi bi-trash me-1"></i>Request Deletion
+      </button>
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
+{% macro category_delete_control(category, brand, count=None, extra_class='') %}
+  {% if session.get('user_role') == 'admin' %}
+    <form method="post" action="{{ url_for('admin_delete_category') }}" class="d-inline {{ extra_class }}"
+          onsubmit="return confirm({% if count is not none and count > 0 %}'This category has {{ count }} product(s). Deleting it will also permanently delete those products. Are you sure you want to permanently delete {{ brand|e }}?'{% else %}'Are you sure you want to permanently delete {{ brand|e }}?'{% endif %});">
+      <input type="hidden" name="category" value="{{ category }}">
+      <input type="hidden" name="brand" value="{{ brand }}">
+      <button type="submit" class="btn btn-sm btn-outline-danger">
+        <i class="bi bi-trash me-1"></i>Delete
+      </button>
+    </form>
+  {% elif session.get('user_role') == 'staff' %}
+    {% if (category|lower, brand|lower) in pending_deletion_categories %}
+      <span class="badge bg-warning text-dark {{ extra_class }}" aria-disabled="true">
+        <i class="bi bi-hourglass-split me-1"></i>Deletion Pending
+      </span>
+    {% else %}
+      <button type="button"
+              class="btn btn-sm btn-outline-danger {{ extra_class }}"
+              data-bs-toggle="modal"
+              data-bs-target="#requestDeletionModal"
+              data-req-type="DELETE_CATEGORY"
+              data-target-id=""
+              data-target-name="{{ brand }}"
+              data-parent-section="{{ category }}">
+        <i class="bi bi-trash me-1"></i>Request Deletion
+      </button>
+    {% endif %}
+  {% endif %}
+{% endmacro %}

@@ -32,6 +32,8 @@ class Feedback(db.Model):
     email = db.Column(db.String(120), nullable=False)
     # Feedback message (required, stored as text)
     message = db.Column(db.Text, nullable=False)
+    # Review status: Unread or Reviewed
+    status = db.Column(db.String(20), nullable=False, default='Unread', index=True)
     # Timestamp when the feedback was submitted (default: current time)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -187,3 +189,17 @@ class EventProduct(db.Model):
     __table_args__ = (
         UniqueConstraint('event_id', 'product_id', name='uq_event_product'),
     )
+
+
+class DeletionRequest(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    request_type = db.Column(db.String(30), nullable=False)  # DELETE_CATEGORY or DELETE_PRODUCT
+    target_id = db.Column(db.Integer, nullable=True)
+    target_name = db.Column(db.String(200), nullable=False)
+    parent_section = db.Column(db.String(100), nullable=True)
+    requested_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    reason = db.Column(db.String(500), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default='Pending', index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    requested_by = db.relationship('User')
