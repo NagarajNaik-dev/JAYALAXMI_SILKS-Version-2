@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
+{% from "partials/product_price.html" import render_offer_ribbon, render_price %}
 {% block content %}
 
 <!-- Cart heading -->
@@ -25,28 +26,39 @@
     <tr>
       <!-- Product name -->
       <td>
-        {{ item.name }}
+        <a href="{{ url_for('product_detail', pid=item.id) }}" class="fw-semibold text-decoration-none text-dark">{{ item.name }}</a>
         {% if item.size %}
           <br><small class="text-muted">Size: <strong>{{ item.size }}</strong></small>
         {% endif %}
+        {% if item.discount_percent and item.discount_percent > 0 %}
+          <br><span class="badge festive-offer-ribbon mt-1">Festive offer -{{ item.discount_percent|format_percent }}%</span>
+        {% elif item.multi_item_discount_percent and item.multi_item_discount_percent > 0 %}
+          <br><span class="badge bg-success-subtle text-success border mt-1">Multi-item -{{ item.multi_item_discount_percent|format_percent }}%</span>
+        {% endif %}
       </td>
       <!-- Product price -->
-      <td>{{ item.price|currency }}</td>
+      <td>
+        <span class="fw-semibold text-maroon">{{ item.unit_price_paid|currency }}</span>
+        {% if item.base_unit_price and item.unit_price_paid < item.base_unit_price %}
+          <br><small class="text-muted text-decoration-line-through">{{ item.base_unit_price|currency }}</small>
+        {% endif %}
+      </td>
       
       <!-- Quantity update form -->
       <td style="max-width:120px;">
         <form method="post" action="{{ url_for('update_qty', pid=item.id) }}" class="d-flex">
+          {% if item.size %}<input type="hidden" name="size" value="{{ item.size }}">{% endif %}
           <input type="number" name="qty" value="{{ item.qty }}" min="1" class="form-control me-2">
           <button class="btn btn-maroon btn-sm">Update</button>
         </form>
       </td>
       
       <!-- Subtotal for this item -->
-      <td>{{ (item.price * item.qty)|currency }}</td>
+      <td class="fw-semibold">{{ item.line_total|currency }}</td>
       
       <!-- Remove item button -->
       <td>
-        <a href="{{ url_for('remove_item', pid=item.id) }}" class="btn btn-outline-maroon btn-sm">Remove</a>
+        <a href="{{ url_for('remove_item', pid=item.id, size=item.size) if item.size else url_for('remove_item', pid=item.id) }}" class="btn btn-outline-maroon btn-sm">Remove</a>
       </td>
     </tr>
     {% endfor %}
@@ -55,17 +67,25 @@
 
 <!-- Cart summary section -->
 <div class="card premium-card p-3">
-  <p class="mb-1"><strong>Subtotal:</strong> {{ subtotal|currency }}</p>
+  <p class="mb-1"><strong>Subtotal:</strong> {{ pricing.original_subtotal|currency }}</p>
 
-  {% if discount > 0 %}
+  {% if pricing.festive_savings > 0 %}
     <p class="mb-1 text-success">
-      🎉 Discount applied: 10% off ({{ discount|currency }})
+      <i class="bi bi-tag-fill me-1"></i><strong>Festive offer savings:</strong> -{{ pricing.festive_savings|currency }}
     </p>
-  {% else %}
-    <p class="mb-1"><strong>Discount:</strong> {{ 0|currency }}</p>
   {% endif %}
 
-  <h4 class="mb-3"><strong>Final Total:</strong> {{ final_total|currency }}</h4>
+  {% if pricing.multi_item_savings > 0 %}
+    <p class="mb-1 text-success">
+      <i class="bi bi-stars me-1"></i><strong>Multi-item savings (10% on eligible items):</strong> -{{ pricing.multi_item_savings|currency }}
+    </p>
+  {% endif %}
+
+  {% if pricing.total_savings == 0 %}
+    <p class="mb-1 text-muted"><strong>Savings:</strong> {{ 0|currency }}</p>
+  {% endif %}
+
+  <h4 class="mb-3 mt-1"><strong>Final Total:</strong> {{ pricing.final_total|currency }}</h4>
   <p class="small text-muted">7-day easy returns · <a href="{{ url_for('return_policy') }}" target="_blank" rel="noopener">View return policy</a></p>
   
   <!-- Checkout button -->
@@ -137,11 +157,7 @@
     {% set needs_sizing = (p.brand != 'Sarees' and p.category|lower != 'watches') %}
     <div class="col-6 col-md-4 col-lg-3">
       <div class="card category-card h-100 d-flex flex-column position-relative">
-        {% if eff.has_discount %}
-          <span class="badge bg-danger position-absolute top-0 end-0 m-2 shadow-sm" style="z-index: 2;">
-            -{{ eff.discount_percent|int }}%
-          </span>
-        {% endif %}
+        {{ render_offer_ribbon(eff) }}
         <a href="{{ url_for('product_detail', pid=p.id) }}" class="text-decoration-none text-dark">
           <div style="aspect-ratio: 4 / 5; overflow: hidden; background-color: #f8f9fa;">
             <img src="{{ p.img|product_image_url }}"
@@ -163,12 +179,7 @@
               {{ p.name }}
             </a>
           </h4>
-          <div class="mb-2">
-            <span class="fw-bold text-maroon" style="font-size: 0.95rem;">{{ eff.final_price|currency }}</span>
-            {% if eff.has_discount %}
-              <span class="text-muted text-decoration-line-through small ms-1">{{ eff.original_price|currency }}</span>
-            {% endif %}
-          </div>
+          {{ render_price(eff, 'mb-2', 'fw-bold text-maroon') }}
           {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
           <form method="post" action="{{ url_for('add_to_cart', pid=p.id) }}" class="mt-auto pt-2">
             {% if needs_sizing %}

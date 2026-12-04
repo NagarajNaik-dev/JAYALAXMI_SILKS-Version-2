@@ -1,5 +1,7 @@
 {% extends "base.html" %}
+{% from "partials/product_price.html" import render_offer_ribbon %}
 {% block content %}
+{% set eff = effective_price(product) %}
 <div class="row mt-4">
   <div class="col-md-6 mb-4 text-center">
     <!-- Product image -->
@@ -10,7 +12,23 @@
   
   <div class="col-md-6 mb-4">
     <h2 class="mb-2">{{ product.name }}</h2>
-    <h4 class="mb-4 text-maroon">{{ product.price|currency }}</h4>
+    {% if eff.has_discount %}
+      <div class="mb-2">
+        {{ render_offer_ribbon(eff, '') }}
+      </div>
+      <div class="d-flex align-items-baseline gap-2 flex-wrap mb-2">
+        <h4 class="mb-0 text-maroon fw-bold">{{ eff.final_price|currency }}</h4>
+        <span class="text-muted text-decoration-line-through fs-5">{{ eff.original_price|currency }}</span>
+      </div>
+      {% set offer_end = eff.event.effective_end_date(now_ist()) if eff.event else None %}
+      {% if offer_end %}
+        <p class="small text-maroon fw-semibold mb-3">
+          <i class="bi bi-clock me-1" aria-hidden="true"></i>Offer ends {{ offer_end.strftime('%d %b %Y') }}
+        </p>
+      {% endif %}
+    {% else %}
+      <h4 class="mb-4 text-maroon fw-bold">{{ eff.final_price|currency }}</h4>
+    {% endif %}
     <p class="text-muted mb-4">Category: {{ product.category }} {% if product.sub_category %} - {{ product.sub_category }} {% endif %}</p>
     <p class="small text-muted"><span class="text-gold">7-day easy returns</span> · <a href="{{ url_for('return_policy') }}">View return policy</a></p>
 

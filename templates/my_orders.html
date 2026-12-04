@@ -23,7 +23,19 @@
         <td>
           <ul class="list-unstyled mb-0">
             {% for item in order.items %}
-            <li>{{ item.qty }}x {{ item.name }} {% if item.size %}(Size: {{ item.size }}){% endif %}</li>
+            {% set snap = get_order_item_snapshot(item) %}
+            <li>
+              {{ item.qty }}x {{ item.name }} {% if item.size %}(Size: {{ item.size }}){% endif %}
+              &mdash; <span class="fw-semibold text-maroon">{{ snap.unit_price_paid|currency }}</span>
+              {% if snap.original_price > snap.unit_price_paid %}
+                <small class="text-muted text-decoration-line-through">{{ snap.original_price|currency }}</small>
+              {% endif %}
+              {% if snap.discount_percent > 0 %}
+                <span class="badge festive-offer-ribbon ms-1">Festive -{{ snap.discount_percent|format_percent }}%</span>
+              {% elif snap.multi_item_discount_percent > 0 %}
+                <span class="badge bg-success-subtle text-success border ms-1">Multi-item -{{ snap.multi_item_discount_percent|format_percent }}%</span>
+              {% endif %}
+            </li>
             {% endfor %}
           </ul>
         </td>

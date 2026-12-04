@@ -1,5 +1,5 @@
 from flask_sqlalchemy import SQLAlchemy
-from datetime import datetime
+from datetime import datetime, date
 from sqlalchemy import CheckConstraint, UniqueConstraint
 
 # Initialize SQLAlchemy instance
@@ -177,6 +177,25 @@ class Event(db.Model):
             return (s_m, s_d) <= (c_m, c_d) <= (e_m, e_d)
         else:
             return (c_m, c_d) >= (s_m, s_d) or (c_m, c_d) <= (e_m, e_d)
+
+    def effective_end_date(self, when_ist=None):
+        """Return the active end date for this event cycle in IST."""
+        if not self.ends_on:
+            return None
+        if not self.repeat_yearly:
+            return self.ends_on
+        if when_ist is None:
+            current_date = datetime.utcnow().date()
+        else:
+            current_date = when_ist.date() if hasattr(when_ist, 'date') else when_ist
+        e_year = current_date.year
+        if self.starts_on and (self.starts_on.month, self.starts_on.day) > (self.ends_on.month, self.ends_on.day):
+            if (current_date.month, current_date.day) >= (self.starts_on.month, self.starts_on.day):
+                e_year = current_date.year + 1
+        try:
+            return date(e_year, self.ends_on.month, self.ends_on.day)
+        except ValueError:
+            return date(e_year, self.ends_on.month, 28)
 
 
 class EventProduct(db.Model):

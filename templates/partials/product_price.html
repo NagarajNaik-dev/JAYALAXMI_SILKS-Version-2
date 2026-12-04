@@ -1,0 +1,16 @@
+{% macro render_offer_ribbon(eff, extra_class='position-absolute top-0 end-0 m-2') %}
+  {% if eff and eff.has_discount %}
+    <span class="badge festive-offer-ribbon shadow-sm {{ extra_class }}" style="z-index: 2;">
+      Festive offer -{{ eff.discount_percent|format_percent }}%
+    </span>
+  {% endif %}
+{% endmacro %}
+
+{% macro render_price(eff, wrapper_class='mb-2', price_class='fw-bold text-maroon') %}
+  <div class="d-flex align-items-baseline gap-2 flex-wrap {{ wrapper_class }}">
+    <span class="{{ price_class }}">{{ eff.final_price|currency }}</span>
+    {% if eff and eff.has_discount %}
+      <span class="text-muted text-decoration-line-through small">{{ eff.original_price|currency }}</span>
+    {% endif %}
+  </div>
+{% endmacro %}

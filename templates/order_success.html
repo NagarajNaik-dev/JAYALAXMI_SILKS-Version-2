@@ -49,16 +49,27 @@
           <table class="table table-sm table-borderless align-middle mb-0">
             <tbody>
               {% for item in order.items %}
+              {% set snap = get_order_item_snapshot(item) %}
               <tr class="border-bottom">
                 <td class="py-2">
                   <span class="fw-semibold">{{ item.name }}</span>
                   {% if item.size %}
                   <span class="badge bg-secondary ms-1">Size: {{ item.size }}</span>
                   {% endif %}
-                  <div class="text-muted small">Qty: {{ item.qty }} &times; {{ item.price|currency }}</div>
+                  {% if snap.discount_percent > 0 %}
+                  <span class="badge festive-offer-ribbon ms-1">Festive offer -{{ snap.discount_percent|format_percent }}%</span>
+                  {% elif snap.multi_item_discount_percent > 0 %}
+                  <span class="badge bg-success-subtle text-success border ms-1">Multi-item -{{ snap.multi_item_discount_percent|format_percent }}%</span>
+                  {% endif %}
+                  <div class="text-muted small">
+                    Qty: {{ item.qty }} &times; {{ snap.unit_price_paid|currency }}
+                    {% if snap.original_price > snap.unit_price_paid %}
+                    <span class="text-decoration-line-through ms-1">{{ snap.original_price|currency }}</span>
+                    {% endif %}
+                  </div>
                 </td>
                 <td class="text-end py-2 fw-semibold">
-                  {{ (item.price * item.qty)|currency }}
+                  {{ (snap.unit_price_paid * item.qty)|currency }}
                 </td>
               </tr>
               {% endfor %}

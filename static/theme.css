@@ -397,3 +397,15 @@ body {
   border-color: #ffffff;
   transform: translateY(-2px);
 }
+
+/* Festive Offer Ribbon on Cards & Product Detail */
+.festive-offer-ribbon {
+  background: linear-gradient(135deg, #800000 0%, #a51c1c 100%);
+  color: #ffd86b;
+  border: 1px solid rgba(201, 162, 39, 0.7);
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: 0.3px;
+  padding: 0.32rem 0.6rem;
+  border-radius: 6px;
+}

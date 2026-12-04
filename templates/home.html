@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
+{% from "partials/product_price.html" import render_offer_ribbon, render_price %}
 {% block content %}
 
 <!-- 1. Hero banner section with contrast-enhancing gradient overlay -->
@@ -83,8 +84,10 @@
 
   <div class="row g-3 g-md-4">
     {% for p in featured_products %}
+    {% set eff = effective_price(p) %}
     <div class="col-6 col-md-4 col-lg-4 col-xl-2">
-      <div class="card category-card h-100 d-flex flex-column">
+      <div class="card category-card h-100 d-flex flex-column position-relative">
+        {{ render_offer_ribbon(eff) }}
         <a href="{{ url_for('product_detail', pid=p.id) }}" class="text-decoration-none text-dark">
           <div style="height: 180px; overflow: hidden; background-color: #f8f9fa;">
             <img src="{{ p.img|product_image_url }}" 
@@ -106,10 +109,7 @@
               {{ p.name }}
             </a>
           </h6>
-          <!-- 2. Clean currency formatting without unnecessary decimal -->
-          <p class="card-text fw-bold text-maroon mb-2" style="font-size: 0.95rem;">
-            {{ p.price|currency }}
-          </p>
+          {{ render_price(eff, 'mb-2', 'fw-bold text-maroon') }}
           {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
           <a href="{{ url_for('product_detail', pid=p.id) }}" class="btn btn-sm btn-outline-maroon w-100 mt-auto">
             View Details

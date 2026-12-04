@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
+{% from "partials/product_price.html" import render_offer_ribbon, render_price %}
 
 {% block content %}
 <div class="container py-4">
@@ -45,11 +46,7 @@
           {% set eff = effective_price(p) %}
           <div class="col-6 col-md-4 col-lg-3">
             <div class="card premium-card h-100 d-flex flex-column position-relative">
-              {% if eff.has_discount %}
-                <span class="badge bg-danger position-absolute top-0 end-0 m-2 shadow-sm" style="z-index: 2;">
-                  -{{ eff.discount_percent|int }}%
-                </span>
-              {% endif %}
+              {{ render_offer_ribbon(eff) }}
               <a href="{{ url_for('product_detail', pid=p.id) }}" class="text-decoration-none text-dark">
                 <div style="height: 220px; overflow: hidden; background-color: #f8f9fa;">
                   <img src="{{ p.img|product_image_url }}" 
@@ -70,12 +67,7 @@
                     {{ p.name }}
                   </a>
                 </h6>
-                <div class="mb-2">
-                  <span class="fw-bold text-maroon fs-5">{{ eff.final_price|currency }}</span>
-                  {% if eff.has_discount %}
-                    <span class="text-muted text-decoration-line-through small ms-2">{{ eff.original_price|currency }}</span>
-                  {% endif %}
-                </div>
+                {{ render_price(eff, 'mb-2', 'fw-bold text-maroon fs-5') }}
                 {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
                 <a href="{{ url_for('product_detail', pid=p.id) }}" class="btn btn-sm btn-outline-maroon w-100 mt-auto">
                   View Details
@@ -100,10 +92,16 @@
       <div class="p-5 bg-white rounded-4 shadow-sm mx-auto" style="max-width: 650px;">
         <i class="bi bi-tag fs-1 text-gold mb-3 d-block"></i>
         <h2 class="text-maroon fw-bold mb-2">Festive Offers &amp; Promotions</h2>
-        <p class="text-muted mb-4">There are no active online festive discount events today. Explore our signature silk collections or visit our retail store in Udupi for offline specials!</p>
+        <p class="text-muted mb-4">There are no active online festive discount events right now. Explore our signature silk collections across categories or visit our retail store in Udupi!</p>
+        <div class="d-flex justify-content-center gap-2 flex-wrap mb-3">
+          <a href="{{ url_for('menswear') }}" class="btn btn-outline-maroon btn-sm px-3">Menswear</a>
+          <a href="{{ url_for('womenswear') }}" class="btn btn-outline-maroon btn-sm px-3">Womenswear</a>
+          <a href="{{ url_for('kidswear') }}" class="btn btn-outline-maroon btn-sm px-3">Kidswear</a>
+          <a href="{{ url_for('watches') }}" class="btn btn-outline-maroon btn-sm px-3">Watches</a>
+        </div>
         <div class="d-flex justify-content-center gap-3 flex-wrap">
           <a href="{{ url_for('home') }}#categories" class="btn btn-maroon px-4">
-            <i class="bi bi-grid me-2"></i>Browse Collections
+            <i class="bi bi-grid me-2"></i>Browse All Collections
           </a>
           <a href="{{ url_for('offline_store') }}" class="btn btn-outline-maroon px-4">
             <i class="bi bi-geo-alt me-2"></i>Visit Offline Store

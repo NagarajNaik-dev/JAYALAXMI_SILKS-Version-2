@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
 {% from "partials/catalog_delete_controls.html" import product_delete_control with context %}
+{% from "partials/product_price.html" import render_offer_ribbon, render_price %}
 {% block content %}
 <h2 class="mb-3">{{ brand }} Watch Collections</h2>
 
 <div class="row">
   {% for p in products %}
+  {% set eff = effective_price(p) %}
   <div class="col-md-4 mb-4">
-    <div class="card premium-card h-100">
+    <div class="card premium-card h-100 position-relative">
+      {{ render_offer_ribbon(eff) }}
       <!-- Product image -->
       <img src="{{ p.img|product_image_url }}"
      onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
@@ -15,7 +18,7 @@
       <!-- Product details -->
       <div class="card-body d-flex flex-column">
         <h5 class="card-title">{{ p.name }}</h5>
-        <p class="card-text fw-bold text-maroon">{{ p.price|currency }}</p>
+        {{ render_price(eff, 'mb-2', 'fw-bold text-maroon') }}
         {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
         <p class="card-text"><small class="text-muted">Brand: {{ brand }}</small></p>
 

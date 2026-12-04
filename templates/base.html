@@ -161,7 +161,9 @@
           <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for(cat.endpoint) }}">{{ cat.label }}</a></li>
           {% endfor %}
           <li class="nav-item"><a class="nav-link text-nowrap" href="{{ url_for('feedback') }}">Feedback</a></li>
-          <li class="nav-item"><a class="nav-link text-nowrap {% if active_banner_event %}text-warning fw-semibold{% endif %}" href="{{ url_for('offers') }}"><i class="bi bi-tag-fill me-1"></i>Offers</a></li>
+          {% if live_events and live_events|length > 0 %}
+          <li class="nav-item"><a class="nav-link text-nowrap text-warning fw-semibold" href="{{ url_for('offers') }}"><i class="bi bi-tag-fill me-1"></i>Offers</a></li>
+          {% endif %}
 
           <!-- Cart link with badge showing item count -->
           <li class="nav-item">

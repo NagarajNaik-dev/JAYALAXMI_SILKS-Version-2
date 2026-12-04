@@ -24,20 +24,47 @@
       <h4 class="mb-3">Order Summary</h4>
       <p class="small text-muted">7-day easy returns · <a href="{{ url_for('return_policy') }}" target="_blank" rel="noopener">View return policy</a></p>
       <ul class="list-group mb-3">
-        {% for item in session.get('cart', []) %}
-        <li class="list-group-item d-flex justify-content-between lh-sm">
+        {% for item in cart %}
+        <li class="list-group-item d-flex justify-content-between align-items-start lh-sm">
           <div>
             <h6 class="my-0">{{ item.name }}</h6>
             <small class="text-muted">Qty: {{ item.qty }} {% if item.size %}| Size: {{ item.size }}{% endif %}</small>
+            <div class="small mt-1">
+              <span class="fw-semibold text-maroon">{{ item.unit_price_paid|currency }}</span> each
+              {% if item.base_unit_price and item.unit_price_paid < item.base_unit_price %}
+                <span class="text-muted text-decoration-line-through ms-1">{{ item.base_unit_price|currency }}</span>
+              {% endif %}
+              {% if item.discount_percent and item.discount_percent > 0 %}
+                <span class="badge festive-offer-ribbon ms-1">Festive offer -{{ item.discount_percent|format_percent }}%</span>
+              {% elif item.multi_item_discount_percent and item.multi_item_discount_percent > 0 %}
+                <span class="badge bg-success-subtle text-success border ms-1">Multi-item -{{ item.multi_item_discount_percent|format_percent }}%</span>
+              {% endif %}
+            </div>
           </div>
-          <span class="text-muted">{{ (item.price * item.qty)|currency }}</span>
+          <span class="fw-semibold">{{ item.line_total|currency }}</span>
         </li>
         {% endfor %}
       </ul>
+      <div class="d-flex justify-content-between small mb-1">
+        <span>Subtotal</span>
+        <span>{{ pricing.original_subtotal|currency }}</span>
+      </div>
+      {% if pricing.festive_savings > 0 %}
+      <div class="d-flex justify-content-between small text-success mb-1">
+        <span>Festive offer savings</span>
+        <span>-{{ pricing.festive_savings|currency }}</span>
+      </div>
+      {% endif %}
+      {% if pricing.multi_item_savings > 0 %}
+      <div class="d-flex justify-content-between small text-success mb-1">
+        <span>Multi-item savings</span>
+        <span>-{{ pricing.multi_item_savings|currency }}</span>
+      </div>
+      {% endif %}
       <hr>
       <div class="d-flex justify-content-between mb-2">
         <span>Total (INR)</span>
-        <strong>{{ final_total|currency }}</strong>
+        <strong class="text-maroon fs-5">{{ pricing.final_total|currency }}</strong>
       </div>
     </div>
   </div>

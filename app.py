@@ -2,7 +2,7 @@
 # Flask for web framework, render_template for HTML pages,
 # request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
 # models.py holds our database setup and User/Feedback models.
-from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, g, has_request_context, has_app_context
 from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct, DeletionRequest
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -14,10 +14,14 @@ import os
 import datetime
 import io
 import uuid
-from sqlalchemy import case, or_
+import time
+import threading
+import math
+from dataclasses import dataclass
+from sqlalchemy import case, or_, event as sa_event
 from PIL import Image, ImageOps, UnidentifiedImageError
 from decimal import Decimal, ROUND_HALF_UP
-from collections import namedtuple
+from collections import namedtuple, defaultdict
 
 # India Standard Time (UTC+05:30) fixed offset (India does not observe DST)
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
@@ -40,6 +44,13 @@ def round_half_up(value: float) -> int:
         return 0
     return int(Decimal(str(value)).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
 
+def apply_discount_and_round(price_value, discount_percent) -> int:
+    """Apply percentage discount using exact Decimal arithmetic and round half up to whole rupees."""
+    d_price = Decimal(str(price_value))
+    d_pct = Decimal(str(discount_percent))
+    discounted = d_price * (Decimal('100') - d_pct) / Decimal('100')
+    return int(discounted.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
 class EffectivePrice(namedtuple('EffectivePrice', ['final_price', 'original_price', 'discount_percent', 'event'])):
     @property
     def has_discount(self):
@@ -47,9 +58,135 @@ class EffectivePrice(namedtuple('EffectivePrice', ['final_price', 'original_pric
 
     @property
     def discount_amount(self):
-        return max(0, self.original_price - self.final_price)
+        return max(0, round_half_up(self.original_price) - self.final_price)
 
 MAX_WEB_DISCOUNT_PERCENT = 10
+EVENT_CACHE_TTL_SECONDS = 60
+
+_event_cache_lock = threading.Lock()
+_event_cache = {
+    'expires_at': 0.0,
+    'events': None,
+}
+
+@dataclass(frozen=True)
+class CachedEvent:
+    id: int
+    name: str
+    event_type: str
+    theme: str
+    headline: object
+    subtext: object
+    starts_on: object
+    ends_on: object
+    festival_date: object
+    repeat_yearly: bool
+    priority: int
+    web_discount_percent: float
+    store_offer_text: object
+    is_active: bool
+    product_ids: frozenset
+
+    def is_active_at(self, when_ist):
+        if not self.is_active or not self.starts_on or not self.ends_on:
+            return False
+        current_date = when_ist.date() if hasattr(when_ist, 'date') else when_ist
+        if not self.repeat_yearly:
+            return self.starts_on <= current_date <= self.ends_on
+        s_m, s_d = self.starts_on.month, self.starts_on.day
+        e_m, e_d = self.ends_on.month, self.ends_on.day
+        c_m, c_d = current_date.month, current_date.day
+        if (s_m, s_d) <= (e_m, e_d):
+            return (s_m, s_d) <= (c_m, c_d) <= (e_m, e_d)
+        return (c_m, c_d) >= (s_m, s_d) or (c_m, c_d) <= (e_m, e_d)
+
+    def effective_end_date(self, when_ist=None):
+        if not self.ends_on:
+            return None
+        if not self.repeat_yearly:
+            return self.ends_on
+        if when_ist is None:
+            when_ist = now_ist()
+        current_date = when_ist.date() if hasattr(when_ist, 'date') else when_ist
+        e_year = current_date.year
+        if self.starts_on and (self.starts_on.month, self.starts_on.day) > (self.ends_on.month, self.ends_on.day):
+            if (current_date.month, current_date.day) >= (self.starts_on.month, self.starts_on.day):
+                e_year = current_date.year + 1
+        try:
+            return datetime.date(e_year, self.ends_on.month, self.ends_on.day)
+        except ValueError:
+            return datetime.date(e_year, self.ends_on.month, 28)
+
+def clear_event_cache():
+    """Invalidate both the process-memory cache and any current-request flask.g cache."""
+    with _event_cache_lock:
+        _event_cache['events'] = None
+        _event_cache['expires_at'] = 0.0
+    if has_app_context() and hasattr(g, '_active_events_by_req'):
+        delattr(g, '_active_events_by_req')
+
+def _load_active_events_snapshot():
+    """
+    Load all active Event records and their linked product IDs once per request (flask.g)
+    backed by a 60-second process-memory cache. Adds at most 2 DB queries when cold
+    and 0 queries when warm.
+    """
+    in_req = has_request_context()
+    req_id = id(request._get_current_object()) if in_req else None
+    if in_req:
+        req_cache = getattr(g, '_active_events_by_req', None)
+        if req_cache is not None and req_cache[0] == req_id:
+            return req_cache[1]
+
+    now_mono = time.monotonic()
+    with _event_cache_lock:
+        if _event_cache['events'] is not None and now_mono < _event_cache['expires_at']:
+            snapshot = _event_cache['events']
+            if in_req:
+                g._active_events_by_req = (req_id, snapshot)
+            return snapshot
+
+    try:
+        events = Event.query.filter_by(is_active=True).all()
+        by_event = defaultdict(set)
+        if events:
+            event_ids = [ev.id for ev in events]
+            links = (
+                db.session.query(EventProduct.event_id, EventProduct.product_id)
+                .filter(EventProduct.event_id.in_(event_ids))
+                .all()
+            )
+            for eid, pid in links:
+                by_event[eid].add(pid)
+
+        snapshot = tuple(
+            CachedEvent(
+                id=ev.id,
+                name=ev.name,
+                event_type=ev.event_type,
+                theme=ev.theme,
+                headline=ev.headline,
+                subtext=ev.subtext,
+                starts_on=ev.starts_on,
+                ends_on=ev.ends_on,
+                festival_date=ev.festival_date,
+                repeat_yearly=bool(ev.repeat_yearly),
+                priority=int(ev.priority or 0),
+                web_discount_percent=float(ev.web_discount_percent or 0.0),
+                store_offer_text=ev.store_offer_text,
+                is_active=bool(ev.is_active),
+                product_ids=frozenset(by_event.get(ev.id, ()))
+            )
+            for ev in events
+        )
+        with _event_cache_lock:
+            _event_cache['events'] = snapshot
+            _event_cache['expires_at'] = time.monotonic() + EVENT_CACHE_TTL_SECONDS
+        if in_req:
+            g._active_events_by_req = (req_id, snapshot)
+        return snapshot
+    except Exception:
+        return ()
 
 def parse_date(date_str):
     """Parse YYYY-MM-DD date string to a datetime.date object."""
@@ -61,14 +198,14 @@ def parse_date(date_str):
         return None
 
 def get_live_events(when=None):
-    """Return all currently live events in IST."""
+    """Return all currently live CachedEvent objects in IST without per-call DB queries."""
     try:
         if when is None:
             when = now_ist()
         elif when.tzinfo is None:
             when = to_ist(when)
-        events = Event.query.filter_by(is_active=True).all()
-        return [e for e in events if e.is_active_at(when)]
+        snapshot = _load_active_events_snapshot()
+        return [e for e in snapshot if e.is_active_at(when)]
     except Exception:
         return []
 
@@ -85,42 +222,21 @@ def get_active_banner_event(when=None):
             when = now_ist()
         elif when.tzinfo is None:
             when = to_ist(when)
-        current_date = when.date()
 
-        def event_sort_key(ev):
-            if not ev.repeat_yearly or not ev.ends_on:
-                effective_end = ev.ends_on or datetime.date.max
-            else:
-                e_year = current_date.year
-                if ev.starts_on and (ev.starts_on.month, ev.starts_on.day) > (ev.ends_on.month, ev.ends_on.day):
-                    if (current_date.month, current_date.day) >= (ev.starts_on.month, ev.starts_on.day):
-                        e_year = current_date.year + 1
-                try:
-                    effective_end = datetime.date(e_year, ev.ends_on.month, ev.ends_on.day)
-                except ValueError:
-                    effective_end = datetime.date(e_year, ev.ends_on.month, 28)
-            return (-ev.priority, effective_end)
-
-        live.sort(key=event_sort_key)
+        live.sort(key=lambda ev: (-ev.priority, ev.effective_end_date(when) or datetime.date.max))
         return live[0]
     except Exception:
         return None
 
 def get_active_events_for_product(product_id, when=None):
-    """Placeholder hook to query live event discounts for a product. Implemented in Part 2."""
+    """Look up live event discounts for a product from the cached snapshot (0 DB queries when warm)."""
     try:
-        from models import Event, EventProduct
-        if when is None:
-            when = now_ist()
-        elif when.tzinfo is None:
-            when = to_ist(when)
-        links = EventProduct.query.filter_by(product_id=product_id).all()
-        active = []
-        for link in links:
-            ev = link.event
-            if ev and hasattr(ev, 'is_active_at') and ev.is_active_at(when):
-                active.append((ev, float(ev.web_discount_percent or 0)))
-        return active
+        live = get_live_events(when)
+        return [
+            (ev, float(ev.web_discount_percent or 0.0))
+            for ev in live
+            if product_id in ev.product_ids
+        ]
     except Exception:
         return []
 
@@ -153,8 +269,7 @@ def effective_price(product, when=None):
                     best_event = ev
 
     if best_discount_percent > 0:
-        discounted = orig * (1.0 - (best_discount_percent / 100.0))
-        final_price = round_half_up(discounted)
+        final_price = apply_discount_and_round(orig, best_discount_percent)
     else:
         final_price = round_half_up(orig)
 
@@ -171,7 +286,14 @@ def get_order_item_snapshot(item, product=None):
     Falls back to stored price or product price if snapshot fields are absent.
     """
     if not item:
-        return {'unit_price_paid': 0.0, 'original_price': 0.0, 'discount_percent': 0.0, 'event_id': None}
+        return {
+            'unit_price_paid': 0.0,
+            'original_price': 0.0,
+            'discount_percent': 0.0,
+            'multi_item_discount_percent': 0.0,
+            'event_id': None,
+            'event_name': None,
+        }
     unit_paid = item.get('unit_price_paid')
     if unit_paid is None:
         unit_paid = item.get('price')
@@ -183,12 +305,126 @@ def get_order_item_snapshot(item, product=None):
     if orig is None and product:
         orig = product.price
     discount_pct = item.get('discount_percent', 0.0)
+    multi_item_pct = item.get('multi_item_discount_percent', 0.0)
     event_id = item.get('event_id')
+    event_name = item.get('event_name')
     return {
         'unit_price_paid': float(unit_paid or 0.0),
         'original_price': float(orig or 0.0),
         'discount_percent': float(discount_pct or 0.0),
-        'event_id': event_id
+        'multi_item_discount_percent': float(multi_item_pct or 0.0),
+        'event_id': event_id,
+        'event_name': event_name,
+    }
+
+def calculate_cart_pricing(raw_cart, when=None):
+    """
+    Re-price cart items on the server using current catalog prices, live event
+    discounts, and non-stacking multi-item discount (10% per line for 2+ total items,
+    applied only to non-premium lines with no active event discount).
+    """
+    if when is None:
+        when = now_ist()
+    elif when.tzinfo is None:
+        when = to_ist(when)
+
+    raw_cart = raw_cart or []
+    product_ids = list({item.get('id') for item in raw_cart if item.get('id') is not None})
+    products_by_id = {}
+    if product_ids:
+        products_by_id = {p.id: p for p in Product.query.filter(Product.id.in_(product_ids)).all()}
+
+    valid_lines = []
+    notices = []
+    for raw in raw_cart:
+        pid = raw.get('id')
+        prod = products_by_id.get(pid)
+        if not prod:
+            name = raw.get('name') or f"Item #{pid}"
+            notices.append(f"Notice: '{name}' is no longer available and was removed from your cart.")
+            continue
+        try:
+            qty = max(1, int(raw.get('qty', 1)))
+        except (TypeError, ValueError):
+            qty = 1
+        size = raw.get('size')
+        valid_lines.append((raw, prod, qty, size))
+
+    total_items = sum(qty for _, _, qty, _ in valid_lines)
+    multi_item_eligible = total_items >= 2
+
+    priced_items = []
+    original_subtotal = 0
+    festive_savings = 0
+    multi_item_savings = 0
+    final_total = 0
+
+    for raw, prod, qty, size in valid_lines:
+        eff = effective_price(prod, when=when)
+        base_unit = round_half_up(eff.original_price)
+
+        prev_event_id = raw.get('event_id')
+        prev_disc = float(raw.get('discount_percent') or 0.0)
+        if prev_event_id is not None and prev_disc > 0:
+            if eff.event is None or eff.event.id != prev_event_id or eff.discount_percent < prev_disc:
+                notices.append(
+                    f"Notice: The festive offer on '{prod.name}' has ended or changed. "
+                    f"Current price {currency_filter(eff.final_price)} is now applied."
+                )
+
+        is_premium = bool(getattr(prod, 'is_premium', False))
+        event_discount_percent = float(eff.discount_percent or 0.0)
+        event_id = eff.event.id if (eff.event and event_discount_percent > 0) else None
+        event_name = eff.event.name if (eff.event and event_discount_percent > 0) else None
+
+        if is_premium:
+            unit_price_paid = base_unit
+            event_discount_percent = 0.0
+            multi_item_discount_percent = 0.0
+            event_id = None
+            event_name = None
+        elif event_discount_percent > 0:
+            unit_price_paid = eff.final_price
+            multi_item_discount_percent = 0.0
+            festive_savings += max(0, base_unit - unit_price_paid) * qty
+        elif multi_item_eligible:
+            multi_item_discount_percent = 10.0
+            unit_price_paid = apply_discount_and_round(prod.price, 10)
+            multi_item_savings += max(0, base_unit - unit_price_paid) * qty
+        else:
+            multi_item_discount_percent = 0.0
+            unit_price_paid = eff.final_price
+
+        line_total = unit_price_paid * qty
+        original_subtotal += base_unit * qty
+        final_total += line_total
+
+        priced_items.append({
+            "id": prod.id,
+            "name": prod.name,
+            "price": unit_price_paid,
+            "unit_price_paid": unit_price_paid,
+            "original_price": float(prod.price),
+            "base_unit_price": base_unit,
+            "discount_percent": event_discount_percent,
+            "multi_item_discount_percent": multi_item_discount_percent,
+            "event_id": event_id,
+            "event_name": event_name,
+            "is_premium": is_premium,
+            "qty": qty,
+            "size": size,
+            "line_total": line_total,
+        })
+
+    return {
+        "items": priced_items,
+        "original_subtotal": original_subtotal,
+        "festive_savings": festive_savings,
+        "multi_item_savings": multi_item_savings,
+        "total_savings": festive_savings + multi_item_savings,
+        "final_total": final_total,
+        "total_items": total_items,
+        "notices": notices,
     }
 
 # Load environment variables from .env file (if it exists)
@@ -282,6 +518,23 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db.init_app(app)
 migrate = Migrate(app, db)
 
+@sa_event.listens_for(db.session.__class__, 'before_commit')
+def _track_event_cache_invalidation(sess):
+    tracked = (Event, EventProduct, Product)
+    for obj in list(sess.new) + list(sess.dirty) + list(sess.deleted):
+        if isinstance(obj, tracked):
+            sess.info['_clear_event_cache'] = True
+            return
+
+@sa_event.listens_for(db.session.__class__, 'after_commit')
+def _invalidate_event_cache_on_commit(sess):
+    if sess.info.pop('_clear_event_cache', False):
+        clear_event_cache()
+
+@sa_event.listens_for(db.session.__class__, 'after_rollback')
+def _reset_event_cache_flag_on_rollback(sess):
+    sess.info.pop('_clear_event_cache', None)
+
 # --- GOOGLE OAUTH SETUP ---
 oauth = OAuth(app)
 oauth.register(
@@ -347,6 +600,18 @@ def inject_store_constants():
 @app.template_filter('effective_price')
 def effective_price_filter(product):
     return effective_price(product)
+
+@app.template_filter('format_percent')
+def format_percent_filter(value):
+    if value is None or value == '':
+        return "0"
+    try:
+        val = float(value)
+        if val.is_integer():
+            return str(int(val))
+        return f"{val:.2f}".rstrip('0').rstrip('.')
+    except (ValueError, TypeError):
+        return str(value)
 
 PRODUCT_PLACEHOLDER_STATIC = 'images/product-placeholder.svg'
 ALLOWED_PRODUCT_IMAGE_EXTS = {'jpg', 'jpeg', 'png', 'webp'}
@@ -547,16 +812,9 @@ def get_recommended_products(exclude_ids=None, limit=8):
     excluding any IDs already in `exclude_ids`.
     """
     exclude_set = set(exclude_ids or [])
-    live_event_ids = [ev.id for ev in get_live_events()]
     offer_product_ids = set()
-    if live_event_ids:
-        offer_rows = (
-            db.session.query(EventProduct.product_id)
-            .filter(EventProduct.event_id.in_(live_event_ids))
-            .distinct()
-            .all()
-        )
-        offer_product_ids = {row[0] for row in offer_rows}
+    for ev in get_live_events():
+        offer_product_ids.update(ev.product_ids)
 
     query = Product.query
     if exclude_set:
@@ -660,15 +918,16 @@ def offers():
     banner_event = get_active_banner_event()
     products = []
     if live:
-        event_ids = [e.id for e in live]
-        products = (
-            Product.query.join(EventProduct, Product.id == EventProduct.product_id)
-            .filter(EventProduct.event_id.in_(event_ids))
-            .filter(Product.is_premium == False)
-            .distinct()
-            .order_by(Product.id.asc())
-            .all()
-        )
+        eligible_ids = set()
+        for ev in live:
+            eligible_ids.update(ev.product_ids)
+        if eligible_ids:
+            products = (
+                Product.query
+                .filter(Product.id.in_(eligible_ids), Product.is_premium.is_(False))
+                .order_by(Product.id.asc())
+                .all()
+            )
     ratings = product_rating_map([p.id for p in products])
     return render_template('offers.html', products=products, live_events=live, active_banner_event=banner_event, ratings=ratings)
 
@@ -858,15 +1117,10 @@ def add_to_cart(pid):
     # If product already in cart with same size, increase qty.
     for item in cart:
         if item['id'] == pid and item.get('size') == size:
-            item['qty'] += 1
-            item['price'] = eff_add.final_price
-            item['unit_price_paid'] = eff_add.final_price
-            item['original_price'] = eff_add.original_price
-            item['discount_percent'] = eff_add.discount_percent
-            item['event_id'] = eff_add.event.id if eff_add.event else None
+            item['qty'] = max(1, int(item.get('qty', 1))) + 1
             break
     else:
-        # Otherwise, add new entry.
+        # Otherwise, add new entry with current event snapshot so expiration can be detected.
         cart.append({
             "id": product.id,
             "name": product.name,
@@ -874,11 +1128,16 @@ def add_to_cart(pid):
             "unit_price_paid": eff_add.final_price,
             "original_price": eff_add.original_price,
             "discount_percent": eff_add.discount_percent,
+            "multi_item_discount_percent": 0.0,
             "event_id": eff_add.event.id if eff_add.event else None,
+            "event_name": eff_add.event.name if eff_add.event else None,
             "qty": 1,
             "size": size
         })
-    session['cart'] = cart
+    pricing = calculate_cart_pricing(cart)
+    for notice in pricing['notices']:
+        flash(notice, "warning")
+    session['cart'] = pricing['items']
     flash(f"Added {product.name} to cart.", "success")
     return redirect(url_for('view_cart'))
 
@@ -890,28 +1149,13 @@ def view_cart():
         flash("Please log in to view your cart.", "warning")
         return redirect(url_for('login'))
 
-    cart = session.get('cart', [])
+    raw_cart = session.get('cart', [])
+    pricing = calculate_cart_pricing(raw_cart)
+    for notice in pricing['notices']:
+        flash(notice, "warning")
 
-    for item in cart:
-        prod = Product.query.get(item.get('id'))
-        if prod:
-            eff = effective_price(prod)
-            item['price'] = eff.final_price
-            item['unit_price_paid'] = eff.final_price
-            item['original_price'] = eff.original_price
-            item['discount_percent'] = eff.discount_percent
-            item['event_id'] = eff.event.id if eff.event else None
+    cart = pricing['items']
     session['cart'] = cart
-    subtotal = sum(item['price'] * item['qty'] for item in cart)
-    total_items = sum(item['qty'] for item in cart)
-
-    # Simple discount rule: buy 2+ items → 10% off.
-    discount = 0
-    if total_items >= 2:
-        discount = round(subtotal * 0.10, 2)
-        flash("Discount applied: 10% off!", "success")
-
-    final_total = round(subtotal - discount, 2)
 
     recommended_products = []
     ratings = {}
@@ -923,9 +1167,10 @@ def view_cart():
     return render_template(
         "cart.html",
         cart=cart,
-        subtotal=subtotal,
-        discount=discount,
-        final_total=final_total,
+        pricing=pricing,
+        subtotal=pricing['original_subtotal'],
+        discount=pricing['total_savings'],
+        final_total=pricing['final_total'],
         recommended_products=recommended_products,
         ratings=ratings
     )
@@ -933,23 +1178,35 @@ def view_cart():
 @app.route('/remove_item/<int:pid>')
 def remove_item(pid):
     cart = session.get('cart', [])
-
-    cart = [item for item in cart if item['id'] != pid]
-    session['cart'] = cart
+    target_size = request.args.get('size')
+    if target_size is not None:
+        cart = [item for item in cart if not (item['id'] == pid and item.get('size') == target_size)]
+    else:
+        cart = [item for item in cart if item['id'] != pid]
+    pricing = calculate_cart_pricing(cart)
+    session['cart'] = pricing['items']
     flash("Item removed.", "info")
     return redirect(url_for('view_cart'))
 
 # Update quantity of a cart item.
 @app.route('/update_qty/<int:pid>', methods=['POST'])
 def update_qty(pid):
-    qty = int(request.form.get('qty', 1))
+    try:
+        qty = int(request.form.get('qty', 1))
+    except (TypeError, ValueError):
+        qty = 1
+    target_size = request.form.get('size')
     cart = session.get('cart', [])
 
     for item in cart:
-        if item['id'] == pid:
+        if item['id'] == pid and (target_size is None or item.get('size') == target_size):
             item['qty'] = max(1, qty)  # Prevent zero or negative qty.
-            break
-    session['cart'] = cart
+            if target_size is not None:
+                break
+    pricing = calculate_cart_pricing(cart)
+    for notice in pricing['notices']:
+        flash(notice, "warning")
+    session['cart'] = pricing['items']
     flash("Quantity updated.", "success")
     return redirect(url_for('view_cart'))
 
@@ -960,26 +1217,17 @@ def checkout():
         flash("Please log in to checkout.", "warning")
         return redirect(url_for('login'))
         
-    cart = session.get('cart', [])
+    raw_cart = session.get('cart', [])
+    pricing = calculate_cart_pricing(raw_cart)
+    for notice in pricing['notices']:
+        flash(notice, "warning")
+
+    cart = pricing['items']
+    session['cart'] = cart
 
     if not cart:
         flash("Your cart is empty.", "warning")
         return redirect(url_for('home'))
-
-    for item in cart:
-        prod = Product.query.get(item.get('id'))
-        if prod:
-            eff = effective_price(prod)
-            item['price'] = eff.final_price
-            item['unit_price_paid'] = eff.final_price
-            item['original_price'] = eff.original_price
-            item['discount_percent'] = eff.discount_percent
-            item['event_id'] = eff.event.id if eff.event else None
-    session['cart'] = cart
-    subtotal = sum(item['price'] * item['qty'] for item in cart)
-    total_items = sum(item['qty'] for item in cart)
-    discount = round(subtotal * 0.10, 2) if total_items >= 2 else 0
-    final_total = round(subtotal - discount, 2)
 
     if request.method == 'POST':
         phone = request.form.get('phone', '').strip()
@@ -987,7 +1235,12 @@ def checkout():
         
         if not phone or not address:
             flash("Shipping details are required.", "warning")
-            return render_template("checkout.html", final_total=final_total)
+            return render_template(
+                "checkout.html",
+                cart=cart,
+                pricing=pricing,
+                final_total=pricing['final_total']
+            )
             
         user = User.query.get(session['user_id'])
         
@@ -997,7 +1250,7 @@ def checkout():
             customer_email=user.email,
             customer_phone=phone,
             shipping_address=address,
-            total_amount=final_total,
+            total_amount=pricing['final_total'],
             status='Pending',
             items=cart,
             status_history=[{'status': 'Pending', 'timestamp': now_ist().strftime('%Y-%m-%d %H:%M:%S IST')}]
@@ -1009,7 +1262,12 @@ def checkout():
         session['order_success_id'] = order.id
         return redirect(url_for('order_success'))
         
-    return render_template("checkout.html", final_total=final_total)
+    return render_template(
+        "checkout.html",
+        cart=cart,
+        pricing=pricing,
+        final_total=pricing['final_total']
+    )
 
 # Order success confirmation page (shows once per order)
 @app.route('/order-success')
@@ -1378,7 +1636,7 @@ def admin_event_new():
             flash("Event name is required.", "danger")
             return redirect(url_for('admin_event_new'))
 
-        if web_discount_percent < 0 or web_discount_percent > MAX_WEB_DISCOUNT_PERCENT:
+        if not math.isfinite(web_discount_percent) or web_discount_percent < 0 or web_discount_percent > MAX_WEB_DISCOUNT_PERCENT:
             flash(f"Web discount percent must be between 0 and {MAX_WEB_DISCOUNT_PERCENT}%.", "danger")
             return redirect(url_for('admin_event_new'))
 
@@ -1446,7 +1704,7 @@ def admin_event_edit(event_id):
             flash("Event name is required.", "danger")
             return redirect(url_for('admin_event_edit', event_id=event.id))
 
-        if web_discount_percent < 0 or web_discount_percent > MAX_WEB_DISCOUNT_PERCENT:
+        if not math.isfinite(web_discount_percent) or web_discount_percent < 0 or web_discount_percent > MAX_WEB_DISCOUNT_PERCENT:
             flash(f"Web discount percent must be between 0 and {MAX_WEB_DISCOUNT_PERCENT}%.", "danger")
             return redirect(url_for('admin_event_edit', event_id=event.id))
 

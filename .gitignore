@@ -40,3 +40,10 @@ Thumbs.db
 *.log
 scratch/
 powershell.cmd
+
+# AI coding agent skills & local dev tooling
+.agents/
+.cursor/
+.gemini/
+skills-lock.json
+PROJECT_ARCHITECTURE.md
