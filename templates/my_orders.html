@@ -38,6 +38,17 @@
             </li>
             {% endfor %}
           </ul>
+          {% if order.gifts %}
+          <div class="mt-2 p-2 rounded border border-warning bg-light small">
+            <div class="fw-semibold text-maroon"><i class="bi bi-gift-fill text-gold me-1"></i>Complimentary Gifts:</div>
+            <ul class="list-unstyled mb-1 ps-2">
+              {% for g in order.gifts %}
+              <li>{{ g.quantity }}x {{ g.item_name }} <span class="text-muted">({{ g.tier_name }})</span></li>
+              {% endfor %}
+            </ul>
+            <div class="text-muted" style="font-size: 0.75rem;">{{ GIFT_DISCLAIMER }}</div>
+          </div>
+          {% endif %}
         </td>
         <td>{{ order.total_amount|currency }}</td>
         <td>

@@ -53,7 +53,12 @@
       <tbody>
         {% for order in orders %}
         <tr id="order-{{ order.id }}" data-status="{{ order.status }}">
-          <td><strong>#{{ order.id }}</strong></td>
+          <td>
+            <strong>#{{ order.id }}</strong>
+            {% if order.gifts %}
+              <br><span class="badge bg-gold text-dark mt-1"><i class="bi bi-gift-fill me-1"></i>{{ order.gifts|length }} Gift{{ 's' if order.gifts|length != 1 else '' }}</span>
+            {% endif %}
+          </td>
           <td>
             <div class="fw-semibold">{{ order.customer_name }}</div>
             <small class="text-muted d-block">{{ order.customer_email }}</small>
@@ -184,6 +189,23 @@
               </tfoot>
             </table>
           </div>
+
+          {% if order.gifts %}
+          <div class="p-3 mb-4 rounded-3 border border-warning" style="background-color: #fffbf2;">
+            <h6 class="text-maroon fw-bold mb-2">
+              <i class="bi bi-gift-fill text-gold me-1"></i>Pack with this order
+            </h6>
+            <ul class="list-group list-group-flush mb-2">
+              {% for g in order.gifts %}
+              <li class="list-group-item bg-transparent d-flex justify-content-between align-items-center px-0 py-1">
+                <span><strong>{{ g.quantity }}x {{ g.item_name }}</strong></span>
+                <span class="badge bg-gold text-dark">{{ g.tier_name }}</span>
+              </li>
+              {% endfor %}
+            </ul>
+            <small class="text-muted">{{ GIFT_DISCLAIMER }}</small>
+          </div>
+          {% endif %}
 
           <h6 class="text-maroon fw-bold mb-2"><i class="bi bi-clock-history me-1"></i>Status History Timeline</h6>
           <ul class="list-group list-group-flush border rounded-3">

@@ -86,6 +86,35 @@
   {% endif %}
 
   <h4 class="mb-3 mt-1"><strong>Final Total:</strong> {{ pricing.final_total|currency }}</h4>
+
+  {% if gift_info and gift_info.has_any_active_tier %}
+  <div class="alert alert-light border border-warning rounded-3 p-3 mb-3">
+    {% if gift_info.current_tier %}
+      <div class="fw-bold text-maroon mb-1">
+        <i class="bi bi-gift-fill text-gold me-1"></i>Complimentary Gifts Unlocked ({{ gift_info.current_tier.name }})
+      </div>
+      {% if gift_info.gift_view %}
+      <ul class="small mb-2 ps-3">
+        {% for item in gift_info.gift_view.fixed_items %}
+          <li>{{ item.quantity }}x {{ item.name }}</li>
+        {% endfor %}
+        {% for grp in gift_info.gift_view.choice_groups %}
+          {% if grp.in_stock_items %}
+          <li>Choice at checkout: {{ grp.in_stock_items | map(attribute='name') | join(' or ') }}</li>
+          {% endif %}
+        {% endfor %}
+      </ul>
+      {% endif %}
+    {% endif %}
+    {% if gift_info.next_tier %}
+      <div class="small fw-semibold text-success mb-1">
+        <i class="bi bi-sparkles me-1"></i>Add {{ gift_info.nudge_amount|currency }} more to unlock a free {{ gift_info.nudge_label }}
+      </div>
+    {% endif %}
+    <div class="small text-muted mb-0">{{ gift_info.disclaimer }}</div>
+  </div>
+  {% endif %}
+
   <p class="small text-muted">7-day easy returns · <a href="{{ url_for('return_policy') }}" target="_blank" rel="noopener">View return policy</a></p>
   
   <!-- Checkout button -->

@@ -5,8 +5,10 @@ Tests now_ist, round_half_up, effective_price, order line snapshot, and model fi
 import sys
 import os
 
-# Ensure project root is in python path
+# Ensure project root is in python path and use isolated in-memory SQLite
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+os.environ['USE_SUPABASE'] = 'false'
+os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
 from app import app, now_ist, to_ist, round_half_up, effective_price, get_order_item_snapshot
 from models import db, Product, Order

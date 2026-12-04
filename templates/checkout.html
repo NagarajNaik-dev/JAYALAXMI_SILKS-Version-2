@@ -14,6 +14,62 @@
           <label for="address" class="form-label">Complete Shipping Address *</label>
           <textarea class="form-control" id="address" name="address" rows="4" required placeholder="Enter your full address with pincode"></textarea>
         </div>
+
+        {% if gift_view and (gift_view.fixed_items or gift_view.choice_groups or gift_view.out_of_stock_fixed) %}
+        <div class="card border-warning bg-light p-3 mb-3">
+          <h5 class="text-maroon fw-bold mb-2">
+            <i class="bi bi-gift-fill text-gold me-2"></i>You've unlocked these complimentary gifts, delivered with your order
+          </h5>
+          <p class="small text-muted mb-2">Tier: <strong>{{ gift_view.tier.name }}</strong></p>
+
+          {% if gift_view.fixed_items %}
+          <ul class="list-group mb-3">
+            {% for item in gift_view.fixed_items %}
+            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+              <span><i class="bi bi-check-circle-fill text-success me-2"></i>{{ item.quantity }}x {{ item.name }}</span>
+              <span class="badge bg-gold text-dark">Included</span>
+            </li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+
+          {% if gift_view.out_of_stock_fixed %}
+          <p class="small text-muted mb-2">
+            Currently out of stock: {{ gift_view.out_of_stock_fixed | map(attribute='name') | join(', ') }}
+          </p>
+          {% endif %}
+
+          {% for grp in gift_view.choice_groups %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold text-maroon small text-uppercase">
+              Choose one complimentary gift ({{ grp.group.replace('_', ' ') }}) *
+            </label>
+            {% if grp.in_stock_items %}
+              <div class="list-group">
+                {% for opt in grp.in_stock_items %}
+                <label class="list-group-item d-flex align-items-center gap-2 py-2" style="cursor: pointer;">
+                  <input class="form-check-input mt-0" type="radio"
+                         name="{{ grp.field_name }}"
+                         value="{{ opt.id }}"
+                         {% if loop.first and grp.in_stock_items|length == 1 %}checked{% endif %}
+                         required>
+                  <span class="fw-semibold">{{ opt.quantity }}x {{ opt.name }}</span>
+                  {% if opt.stock is not none %}
+                    <span class="badge bg-light text-muted border ms-auto">While stocks last</span>
+                  {% endif %}
+                </label>
+                {% endfor %}
+              </div>
+            {% else %}
+              <p class="small text-muted mb-0">All options in this choice group are currently out of stock.</p>
+            {% endif %}
+          </div>
+          {% endfor %}
+
+          <p class="small text-muted mb-0">{{ GIFT_DISCLAIMER }}</p>
+        </div>
+        {% endif %}
+
         <button type="submit" class="btn btn-gold btn-lg mt-2">Place Order (Cash on Delivery)</button>
       </form>
     </div>

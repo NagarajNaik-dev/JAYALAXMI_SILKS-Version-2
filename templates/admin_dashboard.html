@@ -18,6 +18,9 @@
     <a href="{{ url_for('admin_events') }}" class="btn btn-outline-maroon btn-sm">
       <i class="bi bi-calendar-event me-1"></i>Festive Events
     </a>
+    <a href="{{ url_for('admin_gifts') }}" class="btn btn-outline-maroon btn-sm">
+      <i class="bi bi-gift me-1"></i>Gift Tiers
+    </a>
     <a href="{{ url_for('staff_catalog') }}" class="btn btn-outline-maroon btn-sm">
       <i class="bi bi-grid me-1"></i>Catalog &amp; Categories
     </a>
@@ -234,6 +237,18 @@
             </table>
           </div>
           
+          {% if order.gifts %}
+          <div class="p-3 mt-3 rounded border border-warning" style="background-color: #fffbf2;">
+            <h6 class="text-maroon fw-bold mb-2"><i class="bi bi-gift-fill text-gold me-1"></i>Pack with this order</h6>
+            <ul class="list-unstyled mb-1">
+              {% for g in order.gifts %}
+              <li><strong>{{ g.quantity }}x {{ g.item_name }}</strong> <small class="text-muted">({{ g.tier_name }})</small></li>
+              {% endfor %}
+            </ul>
+            <small class="text-muted">{{ GIFT_DISCLAIMER }}</small>
+          </div>
+          {% endif %}
+
           <h6 class="mt-4">Status History Timeline:</h6>
           <ul class="list-group list-group-flush mt-2">
             {% for event in order.status_history %}

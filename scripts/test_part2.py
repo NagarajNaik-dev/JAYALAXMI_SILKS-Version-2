@@ -15,8 +15,10 @@ import sys
 import os
 import datetime
 
-# Ensure project root is in python path
+# Ensure project root is in python path and use isolated in-memory SQLite
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+os.environ['USE_SUPABASE'] = 'false'
+os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
 from app import (
     app, IST, now_ist, to_ist, MAX_WEB_DISCOUNT_PERCENT,

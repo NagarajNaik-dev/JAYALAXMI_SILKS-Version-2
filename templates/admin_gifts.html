@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+    <div>
+      <nav aria-label="breadcrumb">
+        <ol class="breadcrumb mb-1">
+          <li class="breadcrumb-item"><a href="{{ url_for('admin_dashboard') if user_role == 'admin' else url_for('staff_dashboard') }}" class="text-maroon">Dashboard</a></li>
+          <li class="breadcrumb-item active" aria-current="page">Complimentary Gift Tiers</li>
+        </ol>
+      </nav>
+      <h2 class="text-maroon fw-bold mb-0">
+        <i class="bi bi-gift-fill text-gold me-2"></i>Complimentary Gift Tiers
+      </h2>
+      <p class="text-muted small mb-0">Manage bill-value gift tiers, choice groups, validity dates (IST), and gift stock.</p>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+      {% if user_role != 'admin' %}
+        <span class="badge bg-secondary py-2 px-3">
+          <i class="bi bi-eye me-1"></i>Read-Only Staff View
+        </span>
+      {% endif %}
+      <a href="{{ url_for('admin_dashboard') if user_role == 'admin' else url_for('staff_dashboard') }}" class="btn btn-outline-maroon btn-sm">
+        Back to Dashboard
+      </a>
+    </div>
+  </div>
+
+  {% if user_role == 'admin' %}
+  <!-- Create New Gift Tier Form -->
+  <div class="card premium-card border-0 shadow-sm p-4 mb-4">
+    <h5 class="text-maroon fw-bold mb-3"><i class="bi bi-plus-circle me-1"></i>Create Gift Tier</h5>
+    <form method="post" action="{{ url_for('admin_gift_tier_new') }}" class="row g-3">
+      <div class="col-md-4">
+        <label for="new_tier_name" class="form-label small fw-semibold">Tier Name *</label>
+        <input type="text" class="form-control form-control-sm" id="new_tier_name" name="name" required placeholder="e.g. Gold Gift Tier">
+      </div>
+      <div class="col-md-2">
+        <label for="new_min_amount" class="form-label small fw-semibold">Min Bill (₹) *</label>
+        <input type="number" class="form-control form-control-sm" id="new_min_amount" name="min_amount" min="1" required placeholder="20000">
+      </div>
+      <div class="col-md-2">
+        <label for="new_max_amount" class="form-label small fw-semibold">Max Bill (₹)</label>
+        <input type="number" class="form-control form-control-sm" id="new_max_amount" name="max_amount" min="2" placeholder="Blank = no cap">
+      </div>
+      <div class="col-md-2">
+        <label for="new_valid_from" class="form-label small fw-semibold">Valid From (IST)</label>
+        <input type="date" class="form-control form-control-sm" id="new_valid_from" name="valid_from">
+      </div>
+      <div class="col-md-2">
+        <label for="new_valid_to" class="form-label small fw-semibold">Valid To (IST)</label>
+        <input type="date" class="form-control form-control-sm" id="new_valid_to" name="valid_to">
+      </div>
+      <div class="col-md-2">
+        <label for="new_sort_order" class="form-label small fw-semibold">Sort Order</label>
+        <input type="number" class="form-control form-control-sm" id="new_sort_order" name="sort_order" value="0">
+      </div>
+      <div class="col-md-4 d-flex align-items-end">
+        <div class="form-check form-switch mb-1">
+          <input class="form-check-input" type="checkbox" id="new_is_active" name="is_active" value="1">
+          <label class="form-check-label small fw-semibold" for="new_is_active">Activate immediately</label>
+        </div>
+      </div>
+      <div class="col-md-6 d-flex align-items-end justify-content-end">
+        <button type="submit" class="btn btn-maroon btn-sm px-4">Create Tier</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- Existing Tiers -->
+  {% if tiers %}
+    {% for tier in tiers %}
+    <div class="card premium-card border-0 shadow-sm mb-4 overflow-hidden">
+      <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2 py-3 px-4">
+        <div>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <h5 class="mb-0 text-maroon fw-bold">{{ tier.name }}</h5>
+            {% if tier.is_active and tier.is_valid_at(now_ist()) %}
+              <span class="badge bg-success">Active &amp; Live</span>
+            {% elif tier.is_active %}
+              <span class="badge bg-warning text-dark">Active (Outside Date Window)</span>
+            {% else %}
+              <span class="badge bg-secondary">Inactive</span>
+            {% endif %}
+          </div>
+          <div class="small text-muted mt-1">
+            Range: <strong>{{ tier.min_amount|currency }}</strong> &ndash;
+            <strong>{{ tier.max_amount|currency if tier.max_amount is not none else 'and above' }}</strong>
+            &bull; Sort: {{ tier.sort_order }}
+            {% if tier.valid_from or tier.valid_to %}
+              &bull; IST Dates: {{ tier.valid_from.strftime('%d %b %Y') if tier.valid_from else 'Any' }} &rarr; {{ tier.valid_to.strftime('%d %b %Y') if tier.valid_to else 'Any' }}
+            {% endif %}
+          </div>
+        </div>
+
+        {% if user_role == 'admin' %}
+        <div class="btn-group btn-group-sm">
+          <form method="post" action="{{ url_for('admin_gift_tier_toggle', tier_id=tier.id) }}" class="d-inline">
+            <button type="submit" class="btn {{ 'btn-outline-warning' if tier.is_active else 'btn-outline-success' }}">
+              <i class="bi {{ 'bi-pause-fill' if tier.is_active else 'bi-play-fill' }}"></i>
+              {{ 'Deactivate' if tier.is_active else 'Activate' }}
+            </button>
+          </form>
+          <a href="{{ url_for('admin_gift_tier_edit', tier_id=tier.id) }}" class="btn btn-outline-secondary">
+            <i class="bi bi-pencil-fill"></i> Edit
+          </a>
+          <form method="post" action="{{ url_for('admin_gift_tier_delete', tier_id=tier.id) }}" class="d-inline" onsubmit="return confirm('Delete this gift tier and all its items?');">
+            <button type="submit" class="btn btn-outline-danger">
+              <i class="bi bi-trash-fill"></i>
+            </button>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="card-body p-4">
+        <h6 class="text-maroon fw-bold mb-3">Gift Items in This Tier ({{ tier.items|length }})</h6>
+
+        {% if tier.items %}
+        <div class="table-responsive mb-3">
+          <table class="table table-sm table-bordered align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Item Name</th>
+                <th style="width: 90px;">Qty</th>
+                <th style="width: 170px;">Choice Group</th>
+                <th style="width: 120px;">Stock</th>
+                {% if user_role == 'admin' %}
+                <th class="text-end" style="width: 150px;">Actions</th>
+                {% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in tier.items %}
+              <tr>
+                {% if user_role == 'admin' %}
+                  <td>
+                    <form id="editItemForm{{ item.id }}" method="post" action="{{ url_for('admin_gift_item_edit', item_id=item.id) }}"></form>
+                    <input type="text" name="name" value="{{ item.name }}" form="editItemForm{{ item.id }}" class="form-control form-control-sm" required>
+                  </td>
+                  <td>
+                    <input type="number" name="quantity" value="{{ item.quantity }}" min="1" form="editItemForm{{ item.id }}" class="form-control form-control-sm" required>
+                  </td>
+                  <td>
+                    <input type="text" name="choice_group" value="{{ item.choice_group or '' }}" form="editItemForm{{ item.id }}" class="form-control form-control-sm" placeholder="None (fixed)">
+                  </td>
+                  <td>
+                    <input type="number" name="stock" value="{{ item.stock if item.stock is not none else '' }}" min="0" form="editItemForm{{ item.id }}" class="form-control form-control-sm" placeholder="Untracked">
+                  </td>
+                  <td class="text-end text-nowrap">
+                    <button type="submit" form="editItemForm{{ item.id }}" class="btn btn-outline-maroon btn-sm">Save</button>
+                    <form method="post" action="{{ url_for('admin_gift_item_delete', item_id=item.id) }}" class="d-inline" onsubmit="return confirm('Remove this gift item?');">
+                      <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
+                    </form>
+                  </td>
+                {% else %}
+                <td class="fw-semibold">{{ item.name }}</td>
+                <td>{{ item.quantity }}</td>
+                <td>{{ item.choice_group or '— (Fixed)' }}</td>
+                <td>{{ item.stock if item.stock is not none else 'Untracked' }}</td>
+                {% endif %}
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="text-muted small mb-3">No gift items configured for this tier yet.</p>
+        {% endif %}
+
+        {% if user_role == 'admin' %}
+        <form method="post" action="{{ url_for('admin_gift_item_add', tier_id=tier.id) }}" class="row g-2 align-items-end bg-light p-3 rounded border">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Add Gift Item Name *</label>
+            <input type="text" name="name" class="form-control form-control-sm" required placeholder="e.g. Silk Pouch">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Qty</label>
+            <input type="number" name="quantity" value="1" min="1" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Choice Group (optional)</label>
+            <input type="text" name="choice_group" class="form-control form-control-sm" placeholder="e.g. bag_or_towel">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold mb-1">Stock (blank=∞)</label>
+            <input type="number" name="stock" min="0" class="form-control form-control-sm" placeholder="Untracked">
+          </div>
+          <div class="col-md-1">
+            <button type="submit" class="btn btn-gold btn-sm w-100 fw-semibold">Add</button>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <div class="card p-5 text-center border-0 shadow-sm">
+      <i class="bi bi-gift fs-1 text-gold mb-2"></i>
+      <h5 class="text-maroon">No Gift Tiers Configured</h5>
+      <p class="text-muted mb-0">Run <code>seed_gift_tiers.py</code> or create a gift tier above.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

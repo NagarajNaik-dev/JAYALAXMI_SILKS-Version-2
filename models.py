@@ -51,6 +51,8 @@ class Order(db.Model):
     status_history = db.Column(db.JSON, nullable=False, default=list) # Array of {status, timestamp}
     delivered_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    gifts = db.relationship('OrderGift', backref='order', lazy='select',
+                            cascade='all, delete-orphan', order_by='OrderGift.id.asc()')
 
 
 class ReturnRequest(db.Model):
@@ -119,6 +121,10 @@ class Product(db.Model):
     img = db.Column(db.String(200), nullable=False)
     is_premium = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault('is_premium', False)
+        super().__init__(**kwargs)
 
     @property
     def sub_category(self):
@@ -222,3 +228,69 @@ class DeletionRequest(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     requested_by = db.relationship('User')
+
+
+class GiftTier(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    min_amount = db.Column(db.Integer, nullable=False)
+    max_amount = db.Column(db.Integer, nullable=True)  # NULL for top tier
+    is_active = db.Column(db.Boolean, default=False, nullable=False)
+    valid_from = db.Column(db.Date, nullable=True)
+    valid_to = db.Column(db.Date, nullable=True)
+    sort_order = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    items = db.relationship('GiftTierItem', backref='tier', lazy='select',
+                            cascade='all, delete-orphan', order_by='GiftTierItem.id.asc()')
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault('is_active', False)
+        kwargs.setdefault('sort_order', 0)
+        super().__init__(**kwargs)
+
+    def is_valid_at(self, when_ist):
+        if not self.is_active:
+            return False
+        current_date = when_ist.date() if hasattr(when_ist, 'date') else when_ist
+        if self.valid_from and current_date < self.valid_from:
+            return False
+        if self.valid_to and current_date > self.valid_to:
+            return False
+        return True
+
+    def matches_amount(self, bill_value):
+        if bill_value < self.min_amount:
+            return False
+        if self.max_amount is not None and bill_value > self.max_amount:
+            return False
+        return True
+
+
+class GiftTierItem(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    tier_id = db.Column(db.Integer, db.ForeignKey('gift_tier.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    quantity = db.Column(db.Integer, default=1, nullable=False)
+    choice_group = db.Column(db.String(80), nullable=True)
+    stock = db.Column(db.Integer, nullable=True)  # NULL = untracked
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault('quantity', 1)
+        super().__init__(**kwargs)
+
+
+class OrderGift(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('order.id', ondelete='CASCADE'), nullable=False, index=True)
+    gift_tier_item_id = db.Column(db.Integer, db.ForeignKey('gift_tier_item.id', ondelete='SET NULL'), nullable=True)
+    tier_name = db.Column(db.String(120), nullable=False)
+    item_name = db.Column(db.String(120), nullable=False)
+    quantity = db.Column(db.Integer, default=1, nullable=False)
+    stock_restored = db.Column(db.Boolean, default=False, nullable=False)
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault('quantity', 1)
+        kwargs.setdefault('stock_restored', False)
+        super().__init__(**kwargs)

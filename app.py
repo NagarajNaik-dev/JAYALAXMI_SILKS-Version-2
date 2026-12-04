@@ -3,7 +3,7 @@
 # request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
 # models.py holds our database setup and User/Feedback models.
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, g, has_request_context, has_app_context
-from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct, DeletionRequest
+from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct, DeletionRequest, GiftTier, GiftTierItem, OrderGift
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 from authlib.integrations.flask_client import OAuth
@@ -19,6 +19,7 @@ import threading
 import math
 from dataclasses import dataclass
 from sqlalchemy import case, or_, event as sa_event
+from sqlalchemy.orm import joinedload
 from PIL import Image, ImageOps, UnidentifiedImageError
 from decimal import Decimal, ROUND_HALF_UP
 from collections import namedtuple, defaultdict
@@ -187,6 +188,280 @@ def _load_active_events_snapshot():
         return snapshot
     except Exception:
         return ()
+
+GIFT_DISCLAIMER = "Complimentary gifts are while stocks last, have no cash value, and are not refundable or exchangeable."
+GIFT_CACHE_TTL_SECONDS = 60
+
+_gift_cache_lock = threading.Lock()
+_gift_cache = {
+    'expires_at': 0.0,
+    'tiers': None,
+}
+
+@dataclass(frozen=True)
+class CachedGiftTierItem:
+    id: int
+    tier_id: int
+    name: str
+    quantity: int
+    choice_group: object
+    stock: object
+
+    @property
+    def is_in_stock(self):
+        return self.stock is None or self.stock >= self.quantity
+
+@dataclass(frozen=True)
+class CachedGiftTier:
+    id: int
+    name: str
+    min_amount: int
+    max_amount: object
+    is_active: bool
+    valid_from: object
+    valid_to: object
+    sort_order: int
+    items: tuple
+
+    def is_valid_at(self, when_ist):
+        if not self.is_active:
+            return False
+        current_date = when_ist.date() if hasattr(when_ist, 'date') else when_ist
+        if self.valid_from and current_date < self.valid_from:
+            return False
+        if self.valid_to and current_date > self.valid_to:
+            return False
+        return True
+
+    def matches_amount(self, bill_value):
+        if bill_value < self.min_amount:
+            return False
+        if self.max_amount is not None and bill_value > self.max_amount:
+            return False
+        return True
+
+def clear_gift_tier_cache():
+    """Invalidate both the process-memory gift tier cache and current-request flask.g cache."""
+    with _gift_cache_lock:
+        _gift_cache['tiers'] = None
+        _gift_cache['expires_at'] = 0.0
+    if has_app_context() and hasattr(g, '_active_gift_tiers_by_req'):
+        delattr(g, '_active_gift_tiers_by_req')
+
+def _load_active_gift_tiers_snapshot():
+    """
+    Load all active GiftTier records and their GiftTierItems once per request (flask.g)
+    backed by a 60-second process-memory cache. Adds at most 1 DB query when cold and 0 when warm.
+    """
+    in_req = has_request_context()
+    req_id = id(request._get_current_object()) if in_req else None
+    if in_req:
+        req_cache = getattr(g, '_active_gift_tiers_by_req', None)
+        if req_cache is not None and req_cache[0] == req_id:
+            return req_cache[1]
+
+    now_mono = time.monotonic()
+    with _gift_cache_lock:
+        if _gift_cache['tiers'] is not None and now_mono < _gift_cache['expires_at']:
+            snapshot = _gift_cache['tiers']
+            if in_req:
+                g._active_gift_tiers_by_req = (req_id, snapshot)
+            return snapshot
+
+    try:
+        tiers = (
+            GiftTier.query
+            .options(joinedload(GiftTier.items))
+            .filter(GiftTier.is_active.is_(True))
+            .order_by(GiftTier.sort_order.asc(), GiftTier.min_amount.asc(), GiftTier.id.asc())
+            .all()
+        )
+        snapshot = tuple(
+            CachedGiftTier(
+                id=t.id,
+                name=t.name,
+                min_amount=int(t.min_amount),
+                max_amount=int(t.max_amount) if t.max_amount is not None else None,
+                is_active=bool(t.is_active),
+                valid_from=t.valid_from,
+                valid_to=t.valid_to,
+                sort_order=int(t.sort_order or 0),
+                items=tuple(
+                    CachedGiftTierItem(
+                        id=it.id,
+                        tier_id=it.tier_id,
+                        name=it.name,
+                        quantity=int(it.quantity or 1),
+                        choice_group=it.choice_group,
+                        stock=int(it.stock) if it.stock is not None else None,
+                    )
+                    for it in sorted(t.items, key=lambda x: x.id)
+                ),
+            )
+            for t in tiers
+        )
+        with _gift_cache_lock:
+            _gift_cache['tiers'] = snapshot
+            _gift_cache['expires_at'] = time.monotonic() + GIFT_CACHE_TTL_SECONDS
+        if in_req:
+            g._active_gift_tiers_by_req = (req_id, snapshot)
+        return snapshot
+    except Exception:
+        return ()
+
+def get_valid_gift_tiers(when=None):
+    """Return all currently active and date-valid gift tiers in IST."""
+    try:
+        if when is None:
+            when = now_ist()
+        elif when.tzinfo is None:
+            when = to_ist(when)
+        snapshot = _load_active_gift_tiers_snapshot()
+        return [t for t in snapshot if t.is_valid_at(when)]
+    except Exception:
+        return []
+
+def get_matching_gift_tier(bill_value, when=None):
+    """Pick the single active gift tier matching bill_value (in IST)."""
+    valid_tiers = get_valid_gift_tiers(when)
+    for tier in valid_tiers:
+        if tier.matches_amount(bill_value):
+            return tier
+    return None
+
+def _describe_tier_unlock(current_tier, next_tier):
+    """Return a customer-friendly description of what unlocking next_tier grants."""
+    current_keys = set()
+    if current_tier:
+        for it in current_tier.items:
+            current_keys.add((it.name.strip().lower(), (it.choice_group or '').strip().lower()))
+
+    new_fixed = []
+    new_groups = defaultdict(list)
+    for it in next_tier.items:
+        key = (it.name.strip().lower(), (it.choice_group or '').strip().lower())
+        if key in current_keys:
+            continue
+        if it.choice_group:
+            new_groups[it.choice_group].append(it.name)
+        else:
+            new_fixed.append(it.name)
+
+    parts = []
+    for g_names in new_groups.values():
+        parts.append(" or ".join(g_names))
+    parts.extend(new_fixed)
+
+    if not parts:
+        # Fallback if all item names overlapped or custom config
+        all_groups = defaultdict(list)
+        all_fixed = []
+        for it in next_tier.items:
+            if it.choice_group:
+                all_groups[it.choice_group].append(it.name)
+            else:
+                all_fixed.append(it.name)
+        parts = [" or ".join(v) for v in all_groups.values()] + all_fixed
+
+    return ", ".join(parts) if parts else next_tier.name
+
+def build_gift_tier_view(tier):
+    """Organize a gift tier's items into fixed items and choice groups."""
+    if not tier:
+        return None
+    fixed_items = []
+    groups_map = {}
+    group_order = []
+    for it in tier.items:
+        if it.choice_group:
+            gname = it.choice_group.strip()
+            if gname not in groups_map:
+                groups_map[gname] = []
+                group_order.append(gname)
+            groups_map[gname].append(it)
+        else:
+            fixed_items.append(it)
+
+    choice_groups = []
+    for gname in group_order:
+        g_items = groups_map[gname]
+        in_stock = [it for it in g_items if it.is_in_stock]
+        out_of_stock = [it for it in g_items if not it.is_in_stock]
+        choice_groups.append({
+            'group': gname,
+            'field_name': f'gift_choice_{gname}',
+            'items': g_items,
+            'in_stock_items': in_stock,
+            'out_of_stock_items': out_of_stock,
+        })
+
+    return {
+        'tier': tier,
+        'fixed_items': [it for it in fixed_items if it.is_in_stock],
+        'out_of_stock_fixed': [it for it in fixed_items if not it.is_in_stock],
+        'choice_groups': choice_groups,
+    }
+
+def get_gift_cart_summary(bill_value, when=None):
+    """Build cart/checkout complimentary gift context (at most 1 DB query when cold)."""
+    valid_tiers = get_valid_gift_tiers(when)
+    current_tier = None
+    next_tier = None
+    for t in valid_tiers:
+        if t.matches_amount(bill_value):
+            current_tier = t
+        elif t.min_amount > bill_value and next_tier is None:
+            next_tier = t
+
+    nudge_amount = (next_tier.min_amount - bill_value) if next_tier else 0
+    nudge_label = _describe_tier_unlock(current_tier, next_tier) if next_tier else None
+
+    return {
+        'has_any_active_tier': len(valid_tiers) > 0,
+        'current_tier': current_tier,
+        'gift_view': build_gift_tier_view(current_tier) if current_tier else None,
+        'next_tier': next_tier,
+        'nudge_amount': nudge_amount,
+        'nudge_label': nudge_label,
+        'disclaimer': GIFT_DISCLAIMER,
+    }
+
+def restore_order_gift_stock(order):
+    """
+    Atomically restore tracked gift stock for an order at most once (idempotent).
+    Returns True if any gift stock was restored.
+    """
+    if not order:
+        return False
+    order_gifts = OrderGift.query.filter_by(order_id=order.id).all()
+    if not order_gifts:
+        return False
+
+    restored_any = False
+    for og in order_gifts:
+        updated = (
+            db.session.query(OrderGift)
+            .filter(
+                OrderGift.id == og.id,
+                OrderGift.stock_restored.is_(False),
+            )
+            .update({OrderGift.stock_restored: True}, synchronize_session=False)
+        )
+        if updated == 1 and og.gift_tier_item_id is not None:
+            res = (
+                db.session.query(GiftTierItem)
+                .filter(
+                    GiftTierItem.id == og.gift_tier_item_id,
+                    GiftTierItem.stock.isnot(None),
+                )
+                .update(
+                    {GiftTierItem.stock: GiftTierItem.stock + og.quantity},
+                    synchronize_session=False,
+                )
+            )
+            if res > 0:
+                restored_any = True
+    return restored_any
 
 def parse_date(date_str):
     """Parse YYYY-MM-DD date string to a datetime.date object."""
@@ -520,20 +795,25 @@ migrate = Migrate(app, db)
 
 @sa_event.listens_for(db.session.__class__, 'before_commit')
 def _track_event_cache_invalidation(sess):
-    tracked = (Event, EventProduct, Product)
+    tracked_events = (Event, EventProduct, Product)
+    tracked_gifts = (GiftTier, GiftTierItem)
     for obj in list(sess.new) + list(sess.dirty) + list(sess.deleted):
-        if isinstance(obj, tracked):
+        if isinstance(obj, tracked_events):
             sess.info['_clear_event_cache'] = True
-            return
+        if isinstance(obj, tracked_gifts):
+            sess.info['_clear_gift_cache'] = True
 
 @sa_event.listens_for(db.session.__class__, 'after_commit')
 def _invalidate_event_cache_on_commit(sess):
     if sess.info.pop('_clear_event_cache', False):
         clear_event_cache()
+    if sess.info.pop('_clear_gift_cache', False):
+        clear_gift_tier_cache()
 
 @sa_event.listens_for(db.session.__class__, 'after_rollback')
 def _reset_event_cache_flag_on_rollback(sess):
     sess.info.pop('_clear_event_cache', None)
+    sess.info.pop('_clear_gift_cache', None)
 
 # --- GOOGLE OAUTH SETUP ---
 oauth = OAuth(app)
@@ -594,6 +874,7 @@ def inject_store_constants():
         "active_banner_event": get_active_banner_event(),
         "live_events": get_live_events(),
         "MAX_WEB_DISCOUNT_PERCENT": MAX_WEB_DISCOUNT_PERCENT,
+        "GIFT_DISCLAIMER": GIFT_DISCLAIMER,
         "nav_categories": NAV_CATEGORIES
     }
 
@@ -1156,6 +1437,7 @@ def view_cart():
 
     cart = pricing['items']
     session['cart'] = cart
+    gift_info = get_gift_cart_summary(pricing['final_total']) if cart else None
 
     recommended_products = []
     ratings = {}
@@ -1168,6 +1450,7 @@ def view_cart():
         "cart.html",
         cart=cart,
         pricing=pricing,
+        gift_info=gift_info,
         subtotal=pricing['original_subtotal'],
         discount=pricing['total_savings'],
         final_total=pricing['final_total'],
@@ -1229,6 +1512,10 @@ def checkout():
         flash("Your cart is empty.", "warning")
         return redirect(url_for('home'))
 
+    gift_info = get_gift_cart_summary(pricing['final_total'])
+    gift_view = gift_info['gift_view']
+    matched_tier = gift_info['current_tier']
+
     if request.method == 'POST':
         phone = request.form.get('phone', '').strip()
         address = request.form.get('address', '').strip()
@@ -1239,9 +1526,43 @@ def checkout():
                 "checkout.html",
                 cart=cart,
                 pricing=pricing,
+                gift_info=gift_info,
+                gift_view=gift_view,
                 final_total=pricing['final_total']
             )
-            
+
+        selected_choice_items = []
+        if gift_view:
+            for grp in gift_view['choice_groups']:
+                if not grp['in_stock_items']:
+                    continue
+                raw_choice = request.form.get(grp['field_name'], '').strip()
+                try:
+                    choice_id = int(raw_choice)
+                except (TypeError, ValueError):
+                    flash(f"Please choose a complimentary gift option for {grp['group'].replace('_', ' ')}.", "warning")
+                    return render_template(
+                        "checkout.html",
+                        cart=cart,
+                        pricing=pricing,
+                        gift_info=gift_info,
+                        gift_view=gift_view,
+                        final_total=pricing['final_total']
+                    ), 400
+                valid_by_id = {it.id: it for it in grp['items']}
+                chosen_item = valid_by_id.get(choice_id)
+                if not chosen_item:
+                    flash("Invalid complimentary gift selection. Please select from the available options.", "danger")
+                    return render_template(
+                        "checkout.html",
+                        cart=cart,
+                        pricing=pricing,
+                        gift_info=gift_info,
+                        gift_view=gift_view,
+                        final_total=pricing['final_total']
+                    ), 400
+                selected_choice_items.append(chosen_item)
+
         user = User.query.get(session['user_id'])
         
         order = Order(
@@ -1256,7 +1577,57 @@ def checkout():
             status_history=[{'status': 'Pending', 'timestamp': now_ist().strftime('%Y-%m-%d %H:%M:%S IST')}]
         )
         db.session.add(order)
+        db.session.flush()
+
+        stock_changed = False
+        if matched_tier and gift_view:
+            items_to_award = list(gift_view['fixed_items']) + selected_choice_items
+            for out_fixed in gift_view['out_of_stock_fixed']:
+                flash(f"Note: Complimentary gift '{out_fixed.name}' is currently out of stock and could not be included (while stocks last).", "info")
+            for grp in gift_view['choice_groups']:
+                if not grp['in_stock_items'] and grp['out_of_stock_items']:
+                    names = " / ".join(it.name for it in grp['out_of_stock_items'])
+                    flash(f"Note: Complimentary gift options ({names}) are currently out of stock and could not be included (while stocks last).", "info")
+
+            for g_item in items_to_award:
+                if g_item.stock is None:
+                    db.session.add(OrderGift(
+                        order_id=order.id,
+                        gift_tier_item_id=g_item.id,
+                        tier_name=matched_tier.name,
+                        item_name=g_item.name,
+                        quantity=g_item.quantity,
+                        stock_restored=False,
+                    ))
+                else:
+                    rows_updated = (
+                        db.session.query(GiftTierItem)
+                        .filter(
+                            GiftTierItem.id == g_item.id,
+                            GiftTierItem.stock.isnot(None),
+                            GiftTierItem.stock >= g_item.quantity,
+                        )
+                        .update(
+                            {GiftTierItem.stock: GiftTierItem.stock - g_item.quantity},
+                            synchronize_session=False,
+                        )
+                    )
+                    if rows_updated == 1:
+                        stock_changed = True
+                        db.session.add(OrderGift(
+                            order_id=order.id,
+                            gift_tier_item_id=g_item.id,
+                            tier_name=matched_tier.name,
+                            item_name=g_item.name,
+                            quantity=g_item.quantity,
+                            stock_restored=False,
+                        ))
+                    else:
+                        flash(f"Note: Complimentary gift '{g_item.name}' just went out of stock and could not be included (while stocks last).", "info")
+
         db.session.commit()
+        if stock_changed:
+            clear_gift_tier_cache()
         
         session['cart'] = []
         session['order_success_id'] = order.id
@@ -1266,6 +1637,8 @@ def checkout():
         "checkout.html",
         cart=cart,
         pricing=pricing,
+        gift_info=gift_info,
+        gift_view=gift_view,
         final_total=pricing['final_total']
     )
 
@@ -1281,7 +1654,7 @@ def order_success():
         # If user refreshes or visits directly, redirect to normal past orders
         return redirect(url_for('my_orders'))
         
-    order = Order.query.filter_by(id=order_id, user_id=session['user_id']).first()
+    order = Order.query.options(joinedload(Order.gifts)).filter_by(id=order_id, user_id=session['user_id']).first()
     if not order:
         return redirect(url_for('my_orders'))
         
@@ -1404,7 +1777,7 @@ def my_orders():
     if 'user_id' not in session:
         flash("Please log in to view orders.", "warning")
         return redirect(url_for('login'))
-    orders = Order.query.filter_by(user_id=session['user_id']).order_by(Order.id.desc()).all()
+    orders = Order.query.options(joinedload(Order.gifts)).filter_by(user_id=session['user_id']).order_by(Order.id.desc()).all()
     return_requests = {order.id: active_return_request(order.id) for order in orders}
     latest_return_requests = {
         order.id: ReturnRequest.query.filter_by(order_id=order.id).order_by(
@@ -1505,7 +1878,10 @@ def cancel_order(order_id):
         history = list(order.status_history)
         history.append({'status': 'Cancelled', 'timestamp': datetime.datetime.utcnow().isoformat()})
         order.status_history = history
+        restored = restore_order_gift_stock(order)
         db.session.commit()
+        if restored:
+            clear_gift_tier_cache()
         flash("Order cancelled successfully.", "success")
     else:
         flash("Order cannot be cancelled at this stage.", "danger")
@@ -1516,7 +1892,7 @@ def cancel_order(order_id):
 @app.route('/admin/dashboard')
 @admin_required
 def admin_dashboard():
-    orders = Order.query.order_by(Order.id.desc()).all()
+    orders = Order.query.options(joinedload(Order.gifts)).order_by(Order.id.desc()).all()
     user_count = User.query.count()
     staff_count = User.query.filter_by(role='staff').count()
     pending_approvals_count = (
@@ -1545,6 +1921,9 @@ def update_order_status(order_id):
         order.status = new_status
         if new_status == 'Delivered' and not order.delivered_at:
             order.delivered_at = now_ist()
+        restored = False
+        if new_status == 'Cancelled':
+            restored = restore_order_gift_stock(order)
         history = list(order.status_history or [])
         history.append({
             'status': new_status,
@@ -1553,6 +1932,8 @@ def update_order_status(order_id):
         })
         order.status_history = history
         db.session.commit()
+        if restored:
+            clear_gift_tier_cache()
         flash(f"Order #{order.id} status updated to {new_status}.", "success")
     else:
         flash("Invalid status update.", "danger")
@@ -1939,6 +2320,258 @@ def admin_product_toggle_premium(product_id):
     db.session.commit()
     return redirect(request.referrer or url_for('admin_events'))
 
+# --- ADMIN COMPLIMENTARY GIFT TIERS MANAGEMENT ---
+
+def _gift_ranges_overlap(min_a, max_a, min_b, max_b):
+    upper_a = max_a if max_a is not None else float('inf')
+    upper_b = max_b if max_b is not None else float('inf')
+    return min_a <= upper_b and min_b <= upper_a
+
+def _validate_gift_tier_fields(name, min_raw, max_raw, valid_from_str, valid_to_str, sort_order_raw, is_active, exclude_tier_id=None):
+    if not name:
+        return None, "Tier name is required."
+    try:
+        min_amount = int(min_raw)
+    except (TypeError, ValueError):
+        return None, "Minimum amount must be a whole number."
+    if min_amount <= 0:
+        return None, "Minimum amount must be positive (greater than ₹0)."
+
+    max_amount = None
+    if max_raw is not None and str(max_raw).strip() != '':
+        try:
+            max_amount = int(max_raw)
+        except (TypeError, ValueError):
+            return None, "Maximum amount must be a whole number or left blank."
+        if max_amount <= 0:
+            return None, "Maximum amount must be positive."
+        if min_amount >= max_amount:
+            return None, "Minimum amount must be strictly less than maximum amount."
+
+    valid_from = parse_date(valid_from_str)
+    valid_to = parse_date(valid_to_str)
+    if valid_from_str and not valid_from:
+        return None, "Invalid Valid From date."
+    if valid_to_str and not valid_to:
+        return None, "Invalid Valid To date."
+    if valid_from and valid_to and valid_to < valid_from:
+        return None, "Valid To date must be on or after Valid From date."
+
+    try:
+        sort_order = int(sort_order_raw or 0)
+    except (TypeError, ValueError):
+        sort_order = 0
+
+    if is_active:
+        others = GiftTier.query.filter(GiftTier.is_active.is_(True))
+        if exclude_tier_id is not None:
+            others = others.filter(GiftTier.id != exclude_tier_id)
+        for other in others.all():
+            if _gift_ranges_overlap(min_amount, max_amount, other.min_amount, other.max_amount):
+                return None, f"Active tier range overlaps with '{other.name}' (₹{other.min_amount:,} – {'above' if other.max_amount is None else f'₹{other.max_amount:,}'})."
+
+    return {
+        'name': name,
+        'min_amount': min_amount,
+        'max_amount': max_amount,
+        'valid_from': valid_from,
+        'valid_to': valid_to,
+        'sort_order': sort_order,
+        'is_active': is_active,
+    }, None
+
+@app.route('/admin/gifts')
+@staff_required
+def admin_gifts():
+    """List complimentary gift tiers and items. Staff get read-only view; Admin can manage."""
+    tiers = (
+        GiftTier.query
+        .options(joinedload(GiftTier.items))
+        .order_by(GiftTier.sort_order.asc(), GiftTier.min_amount.asc(), GiftTier.id.asc())
+        .all()
+    )
+    return render_template('admin_gifts.html', tiers=tiers)
+
+@app.route('/admin/gifts/tiers/new', methods=['POST'])
+@admin_required
+def admin_gift_tier_new():
+    name = request.form.get('name', '').strip()
+    is_active = request.form.get('is_active') == '1'
+    parsed, err = _validate_gift_tier_fields(
+        name=name,
+        min_raw=request.form.get('min_amount'),
+        max_raw=request.form.get('max_amount'),
+        valid_from_str=request.form.get('valid_from', '').strip(),
+        valid_to_str=request.form.get('valid_to', '').strip(),
+        sort_order_raw=request.form.get('sort_order', 0),
+        is_active=is_active,
+    )
+    if err:
+        flash(err, "danger")
+        return redirect(url_for('admin_gifts'))
+
+    tier = GiftTier(**parsed)
+    db.session.add(tier)
+    db.session.commit()
+    clear_gift_tier_cache()
+    flash(f"Gift tier '{tier.name}' created.", "success")
+    return redirect(url_for('admin_gifts'))
+
+@app.route('/admin/gifts/tiers/<int:tier_id>/edit', methods=['GET', 'POST'])
+@admin_required
+def admin_gift_tier_edit(tier_id):
+    tier = GiftTier.query.get_or_404(tier_id)
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        is_active = request.form.get('is_active') == '1'
+        parsed, err = _validate_gift_tier_fields(
+            name=name,
+            min_raw=request.form.get('min_amount'),
+            max_raw=request.form.get('max_amount'),
+            valid_from_str=request.form.get('valid_from', '').strip(),
+            valid_to_str=request.form.get('valid_to', '').strip(),
+            sort_order_raw=request.form.get('sort_order', 0),
+            is_active=is_active,
+            exclude_tier_id=tier.id,
+        )
+        if err:
+            flash(err, "danger")
+            return redirect(url_for('admin_gift_tier_edit', tier_id=tier.id))
+
+        for k, v in parsed.items():
+            setattr(tier, k, v)
+        db.session.commit()
+        clear_gift_tier_cache()
+        flash(f"Gift tier '{tier.name}' updated.", "success")
+        return redirect(url_for('admin_gifts'))
+
+    return render_template('admin_gift_tier_form.html', tier=tier)
+
+@app.route('/admin/gifts/tiers/<int:tier_id>/toggle', methods=['POST'])
+@admin_required
+def admin_gift_tier_toggle(tier_id):
+    tier = GiftTier.query.get_or_404(tier_id)
+    if not tier.is_active:
+        if tier.min_amount <= 0 or (tier.max_amount is not None and (tier.max_amount <= 0 or tier.min_amount >= tier.max_amount)):
+            flash(f"Cannot activate '{tier.name}': invalid min/max amounts.", "danger")
+            return redirect(url_for('admin_gifts'))
+        others = GiftTier.query.filter(GiftTier.is_active.is_(True), GiftTier.id != tier.id).all()
+        for other in others:
+            if _gift_ranges_overlap(tier.min_amount, tier.max_amount, other.min_amount, other.max_amount):
+                flash(f"Cannot activate '{tier.name}': range overlaps with active tier '{other.name}'.", "danger")
+                return redirect(url_for('admin_gifts'))
+        tier.is_active = True
+        flash(f"Gift tier '{tier.name}' activated.", "success")
+    else:
+        tier.is_active = False
+        flash(f"Gift tier '{tier.name}' deactivated.", "info")
+    db.session.commit()
+    clear_gift_tier_cache()
+    return redirect(url_for('admin_gifts'))
+
+@app.route('/admin/gifts/tiers/<int:tier_id>/delete', methods=['POST'])
+@admin_required
+def admin_gift_tier_delete(tier_id):
+    tier = GiftTier.query.get_or_404(tier_id)
+    name = tier.name
+    db.session.delete(tier)
+    db.session.commit()
+    clear_gift_tier_cache()
+    flash(f"Gift tier '{name}' deleted.", "info")
+    return redirect(url_for('admin_gifts'))
+
+@app.route('/admin/gifts/tiers/<int:tier_id>/items/add', methods=['POST'])
+@admin_required
+def admin_gift_item_add(tier_id):
+    tier = GiftTier.query.get_or_404(tier_id)
+    name = request.form.get('name', '').strip()
+    choice_group = request.form.get('choice_group', '').strip() or None
+    stock_raw = request.form.get('stock', '').strip()
+    try:
+        quantity = int(request.form.get('quantity', 1))
+    except (TypeError, ValueError):
+        quantity = 0
+
+    if not name:
+        flash("Gift item name is required.", "danger")
+        return redirect(url_for('admin_gifts'))
+    if quantity < 1:
+        flash("Gift item quantity must be at least 1.", "danger")
+        return redirect(url_for('admin_gifts'))
+
+    stock = None
+    if stock_raw != '':
+        try:
+            stock = int(stock_raw)
+        except (TypeError, ValueError):
+            flash("Stock must be a non-negative integer or blank for untracked.", "danger")
+            return redirect(url_for('admin_gifts'))
+        if stock < 0:
+            flash("Stock cannot be negative.", "danger")
+            return redirect(url_for('admin_gifts'))
+
+    db.session.add(GiftTierItem(
+        tier_id=tier.id,
+        name=name,
+        quantity=quantity,
+        choice_group=choice_group,
+        stock=stock,
+    ))
+    db.session.commit()
+    clear_gift_tier_cache()
+    flash(f"Added '{name}' to '{tier.name}'.", "success")
+    return redirect(url_for('admin_gifts'))
+
+@app.route('/admin/gifts/items/<int:item_id>/edit', methods=['POST'])
+@admin_required
+def admin_gift_item_edit(item_id):
+    item = GiftTierItem.query.get_or_404(item_id)
+    name = request.form.get('name', '').strip()
+    choice_group = request.form.get('choice_group', '').strip() or None
+    stock_raw = request.form.get('stock', '').strip()
+    try:
+        quantity = int(request.form.get('quantity', 1))
+    except (TypeError, ValueError):
+        quantity = 0
+
+    if not name:
+        flash("Gift item name is required.", "danger")
+        return redirect(url_for('admin_gifts'))
+    if quantity < 1:
+        flash("Gift item quantity must be at least 1.", "danger")
+        return redirect(url_for('admin_gifts'))
+
+    stock = None
+    if stock_raw != '':
+        try:
+            stock = int(stock_raw)
+        except (TypeError, ValueError):
+            flash("Stock must be a non-negative integer or blank for untracked.", "danger")
+            return redirect(url_for('admin_gifts'))
+        if stock < 0:
+            flash("Stock cannot be negative.", "danger")
+            return redirect(url_for('admin_gifts'))
+
+    item.name = name
+    item.quantity = quantity
+    item.choice_group = choice_group
+    item.stock = stock
+    db.session.commit()
+    clear_gift_tier_cache()
+    flash(f"Updated gift item '{item.name}'.", "success")
+    return redirect(url_for('admin_gifts'))
+
+@app.route('/admin/gifts/items/<int:item_id>/delete', methods=['POST'])
+@admin_required
+def admin_gift_item_delete(item_id):
+    item = GiftTierItem.query.get_or_404(item_id)
+    name = item.name
+    db.session.delete(item)
+    db.session.commit()
+    clear_gift_tier_cache()
+    flash(f"Removed gift item '{name}'.", "info")
+    return redirect(url_for('admin_gifts'))
+
 # --- STAFF DASHBOARD & DIRECT PRODUCT MANAGEMENT ---
 
 @app.route('/staff/dashboard')
@@ -2048,7 +2681,7 @@ def staff_add_product():
 @app.route('/staff/orders')
 @staff_required
 def staff_orders():
-    orders = Order.query.order_by(Order.id.desc()).all()
+    orders = Order.query.options(joinedload(Order.gifts)).order_by(Order.id.desc()).all()
     return render_template('staff_orders.html', orders=orders)
 
 @app.route('/staff/order/<int:order_id>/status', methods=['POST'])
@@ -2061,6 +2694,9 @@ def staff_update_order_status(order_id):
         order.status = new_status
         if new_status == 'Delivered' and not order.delivered_at:
             order.delivered_at = now_ist()
+        restored = False
+        if new_status == 'Cancelled':
+            restored = restore_order_gift_stock(order)
         history = list(order.status_history or [])
         updater = session.get('user_name', 'Staff')
         history.append({
@@ -2070,6 +2706,8 @@ def staff_update_order_status(order_id):
         })
         order.status_history = history
         db.session.commit()
+        if restored:
+            clear_gift_tier_cache()
         flash(f"Order #{order.id} status updated to {new_status}.", "success")
     else:
         flash("Invalid order status selected.", "danger")
