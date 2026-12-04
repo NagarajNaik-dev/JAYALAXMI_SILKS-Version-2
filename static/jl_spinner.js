@@ -8,14 +8,14 @@
   var MAX_ESTIMATE_MS = 5000;
   var CAP_PROGRESS = 0.92;
   var GLOW_THRESHOLD = 0.915;
-  var DEFAULT_SHOW_DELAY_MS = 150;
-  var MIN_CYCLE1_MS = 1200;
+  var DEFAULT_SHOW_DELAY_MS = 250;
+  var MIN_CYCLE1_MS = 600;
   var MAX_CYCLE1_MS = 2400;
   var REPEAT_CYCLE_MS = 2400;
   var CYCLE_HOLD_MS = 250;
   var CYCLE_FADE_MS = 250;
-  var HOLD_MS = 200;
-  var FADE_MS = 200;
+  var HOLD_MS = 35;
+  var FADE_MS = 110;
   var MAX_FRAME_DT_MS = 100;
   var EMA_PREFIX = 'jl_spinner_ema_v1:';
   var NAV_PENDING_KEY = 'jl_spinner_nav_pending_v1';
@@ -404,6 +404,7 @@
       phase = 'final-fade';
       phaseElapsedMs = 0;
       if (host) {
+        host.style.pointerEvents = 'none';
         host.setAttribute('aria-hidden', 'true');
         host.removeAttribute('role');
         host.classList.add('jl-fade');
@@ -483,15 +484,15 @@
           rafId = requestAnimationFrame(tick);
         }
       } else if (phase === 'final-fade') {
-        if (phaseElapsedMs >= FADE_MS + 20) {
+        if (phaseElapsedMs >= FADE_MS) {
           unmount();
         } else {
           rafId = requestAnimationFrame(tick);
         }
       } else if (phase === 'final-fade-emblem') {
-        emblemOpacity = 1 - clamp(phaseElapsedMs / CYCLE_FADE_MS, 0, 1);
+        emblemOpacity = 1 - clamp(phaseElapsedMs / FADE_MS, 0, 1);
         if (spinnerEl) spinnerEl.style.opacity = String(emblemOpacity);
-        if (phaseElapsedMs >= CYCLE_FADE_MS) {
+        if (phaseElapsedMs >= FADE_MS) {
           unmount();
         } else {
           rafId = requestAnimationFrame(tick);
@@ -543,10 +544,12 @@
       ) {
         clearTimers();
         if (host) {
+          host.style.pointerEvents = '';
           host.classList.remove('jl-fade');
           host.removeAttribute('aria-hidden');
           host.setAttribute('role', 'status');
         }
+        setMainBusy(true);
         loadStartTs = performance.now();
         if (phase === 'completing') {
           phase = 'loading';
@@ -564,7 +567,7 @@
       if (activeCount > 1) return;
 
       expectedMs = readEstimate(key);
-      cycleDurationMs = clamp(expectedMs, MIN_CYCLE1_MS, MAX_CYCLE1_MS);
+      cycleDurationMs = clamp(expectedMs * 1.1, MIN_CYCLE1_MS, MAX_CYCLE1_MS);
       cycleCount = 0;
       loadStartTs = performance.now();
       phaseElapsedMs = 0;
@@ -608,6 +611,11 @@
         return;
       }
 
+      if (host) {
+        host.style.pointerEvents = 'none';
+      }
+      setMainBusy(false);
+
       if (reduced && (phase === 'loading' || phase === 'cycle-hold' || phase === 'cycle-fade')) {
         phase = 'final-hold';
         phaseElapsedMs = 0;
@@ -620,12 +628,13 @@
         tweenStartP = p;
         phaseElapsedMs = 0;
         var remaining = Math.max(0, 1 - tweenStartP);
-        tweenDurationMs = clamp(remaining * 1200, 300, 1200);
+        tweenDurationMs = clamp(remaining * 320, 100, 235);
         ensureRaf();
       } else if (phase === 'cycle-hold') {
         beginFinalFade();
       } else if (phase === 'cycle-fade') {
         phase = 'final-fade-emblem';
+        phaseElapsedMs = (1 - emblemOpacity) * FADE_MS;
         if (host) {
           host.setAttribute('aria-hidden', 'true');
           host.removeAttribute('role');

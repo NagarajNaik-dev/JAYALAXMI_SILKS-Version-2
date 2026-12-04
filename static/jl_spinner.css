@@ -9,7 +9,7 @@
   align-items: center;
   justify-content: center;
   opacity: 1;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.11s ease;
 }
 
 .jl-spinner-host.jl-entering {
