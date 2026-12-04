@@ -9,8 +9,14 @@
   var CAP_PROGRESS = 0.92;
   var GLOW_THRESHOLD = 0.915;
   var DEFAULT_SHOW_DELAY_MS = 150;
+  var MIN_CYCLE1_MS = 1200;
+  var MAX_CYCLE1_MS = 2400;
+  var REPEAT_CYCLE_MS = 2400;
+  var CYCLE_HOLD_MS = 250;
+  var CYCLE_FADE_MS = 250;
   var HOLD_MS = 200;
   var FADE_MS = 200;
+  var MAX_FRAME_DT_MS = 100;
   var EMA_PREFIX = 'jl_spinner_ema_v1:';
   var NAV_PENDING_KEY = 'jl_spinner_nav_pending_v1';
   var SILK_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -156,17 +162,18 @@
     var rafId = null;
 
     var activeCount = 0;
-    var phase = 'idle'; // idle | waiting | loading | completing | holding | fading
+    var phase = 'idle'; // idle | waiting | loading | cycle-hold | cycle-fade | completing | final-hold | final-fade | final-fade-emblem
     var p = 0;
     var determinateProgress = null;
     var loadStartTs = 0;
-    var animStartTs = 0;
     var lastFrameTs = 0;
+    var phaseElapsedMs = 0;
+    var cycleCount = 0;
+    var cycleDurationMs = MIN_CYCLE1_MS;
+    var emblemOpacity = 1;
     var tweenStartP = 0;
-    var tweenStartTs = 0;
     var tweenDurationMs = 300;
     var expectedMs = DEFAULT_ESTIMATE_MS;
-    var hiddenAt = null;
     var reduced = false;
     var mounted = false;
     var destroyed = false;
@@ -379,6 +386,9 @@
       mounted = false;
       phase = 'idle';
       p = 0;
+      phaseElapsedMs = 0;
+      cycleCount = 0;
+      emblemOpacity = 1;
       determinateProgress = null;
       activeOverlay = defaultOverlay;
       activeContainer = defaultContainer;
@@ -390,57 +400,99 @@
       unmount();
     }
 
-    function beginHoldAndFade() {
-      phase = 'holding';
-      syncProgress(1);
-      clearTimers();
-      addTimer(function () {
-        if (phase !== 'holding' || destroyed) return;
-        phase = 'fading';
-        if (host) {
-          host.setAttribute('aria-hidden', 'true');
-          host.removeAttribute('role');
-          host.classList.add('jl-fade');
-        }
-        addTimer(function () {
-          if (phase !== 'fading' || destroyed) return;
-          unmount();
-        }, FADE_MS + 20);
-      }, HOLD_MS);
+    function beginFinalFade() {
+      phase = 'final-fade';
+      phaseElapsedMs = 0;
+      if (host) {
+        host.setAttribute('aria-hidden', 'true');
+        host.removeAttribute('role');
+        host.classList.add('jl-fade');
+      }
+      ensureRaf();
     }
 
     function tick(now) {
+      rafId = null;
       if (destroyed || document.hidden) {
-        rafId = null;
         return;
       }
 
-      var dt = lastFrameTs ? Math.max(0, now - lastFrameTs) : 16;
+      var rawDt = lastFrameTs ? Math.max(0, now - lastFrameTs) : 16;
+      var dt = Math.min(MAX_FRAME_DT_MS, rawDt);
       lastFrameTs = now;
+      phaseElapsedMs += dt;
 
       if (phase === 'loading') {
+        if (reduced) {
+          return;
+        }
         if (determinateProgress !== null) {
           var targetDet = Math.min(CAP_PROGRESS, clamp(determinateProgress, 0, 1));
           if (targetDet > p) {
             p = Math.max(p, p + (targetDet - p) * Math.min(1, dt / 120));
           }
+          syncProgress(p);
         } else {
-          var elapsed = Math.max(0, now - animStartTs);
-          var tau = expectedMs / 3.8;
-          var targetIndet = CAP_PROGRESS * (1 - Math.exp(-elapsed / tau));
-          p = Math.max(p, Math.min(CAP_PROGRESS, targetIndet));
+          p = clamp(phaseElapsedMs / cycleDurationMs, 0, 1);
+          syncProgress(p);
+          if (p >= 1) {
+            p = 1;
+            phase = 'cycle-hold';
+            phaseElapsedMs = 0;
+          }
         }
-        syncProgress(p);
+        rafId = requestAnimationFrame(tick);
+      } else if (phase === 'cycle-hold') {
+        if (phaseElapsedMs >= CYCLE_HOLD_MS) {
+          phase = 'cycle-fade';
+          phaseElapsedMs = 0;
+        }
+        rafId = requestAnimationFrame(tick);
+      } else if (phase === 'cycle-fade') {
+        emblemOpacity = 1 - clamp(phaseElapsedMs / CYCLE_FADE_MS, 0, 1);
+        if (spinnerEl) spinnerEl.style.opacity = String(emblemOpacity);
+        if (phaseElapsedMs >= CYCLE_FADE_MS) {
+          cycleCount += 1;
+          p = 0;
+          emblemOpacity = 1;
+          if (spinnerEl) {
+            spinnerEl.style.opacity = '1';
+            spinnerEl.classList.remove('jl-glow');
+          }
+          syncProgress(0);
+          cycleDurationMs = REPEAT_CYCLE_MS;
+          phase = 'loading';
+          phaseElapsedMs = 0;
+        }
         rafId = requestAnimationFrame(tick);
       } else if (phase === 'completing') {
-        var tNorm = clamp((now - tweenStartTs) / tweenDurationMs, 0, 1);
+        var tNorm = clamp(phaseElapsedMs / tweenDurationMs, 0, 1);
         var eased = 1 - Math.pow(1 - tNorm, 2);
         p = Math.max(p, tweenStartP + (1 - tweenStartP) * eased);
         syncProgress(p);
         if (tNorm >= 1) {
           p = 1;
-          stopRaf();
-          beginHoldAndFade();
+          phase = 'final-hold';
+          phaseElapsedMs = 0;
+        }
+        rafId = requestAnimationFrame(tick);
+      } else if (phase === 'final-hold') {
+        if (phaseElapsedMs >= HOLD_MS) {
+          beginFinalFade();
+        } else {
+          rafId = requestAnimationFrame(tick);
+        }
+      } else if (phase === 'final-fade') {
+        if (phaseElapsedMs >= FADE_MS + 20) {
+          unmount();
+        } else {
+          rafId = requestAnimationFrame(tick);
+        }
+      } else if (phase === 'final-fade-emblem') {
+        emblemOpacity = 1 - clamp(phaseElapsedMs / CYCLE_FADE_MS, 0, 1);
+        if (spinnerEl) spinnerEl.style.opacity = String(emblemOpacity);
+        if (phaseElapsedMs >= CYCLE_FADE_MS) {
+          unmount();
         } else {
           rafId = requestAnimationFrame(tick);
         }
@@ -483,18 +535,28 @@
 
       activeCount += 1;
 
-      if (phase === 'completing' || phase === 'holding' || phase === 'fading') {
+      if (
+        phase === 'completing' ||
+        phase === 'final-hold' ||
+        phase === 'final-fade' ||
+        phase === 'final-fade-emblem'
+      ) {
         clearTimers();
         if (host) {
           host.classList.remove('jl-fade');
           host.removeAttribute('aria-hidden');
           host.setAttribute('role', 'status');
         }
-        phase = 'loading';
         loadStartTs = performance.now();
-        var ratio = Math.min(0.99, p / CAP_PROGRESS);
-        var tau = expectedMs / 3.8;
-        animStartTs = loadStartTs + tau * Math.log(1 - ratio);
+        if (phase === 'completing') {
+          phase = 'loading';
+          phaseElapsedMs = p * cycleDurationMs;
+        } else if (phase === 'final-hold' || phase === 'final-fade') {
+          phase = 'cycle-hold';
+          phaseElapsedMs = 0;
+        } else if (phase === 'final-fade-emblem') {
+          phase = 'cycle-fade';
+        }
         ensureRaf();
         return;
       }
@@ -502,8 +564,11 @@
       if (activeCount > 1) return;
 
       expectedMs = readEstimate(key);
+      cycleDurationMs = clamp(expectedMs, MIN_CYCLE1_MS, MAX_CYCLE1_MS);
+      cycleCount = 0;
       loadStartTs = performance.now();
-      animStartTs = loadStartTs;
+      phaseElapsedMs = 0;
+      emblemOpacity = 1;
       p = 0;
       determinateProgress = null;
 
@@ -517,6 +582,7 @@
         addTimer(function () {
           if (phase !== 'waiting' || activeCount <= 0 || destroyed || isIntroActive()) return;
           phase = 'loading';
+          phaseElapsedMs = 0;
           mount();
           ensureRaf();
         }, showDelayMs);
@@ -542,19 +608,30 @@
         return;
       }
 
-      if (phase !== 'loading') return;
-
-      if (reduced) {
-        beginHoldAndFade();
+      if (reduced && (phase === 'loading' || phase === 'cycle-hold' || phase === 'cycle-fade')) {
+        phase = 'final-hold';
+        phaseElapsedMs = 0;
+        ensureRaf();
         return;
       }
 
-      phase = 'completing';
-      tweenStartP = p;
-      tweenStartTs = performance.now();
-      var remaining = Math.max(0, 1 - tweenStartP);
-      tweenDurationMs = clamp(remaining * 1200, 300, 1200);
-      ensureRaf();
+      if (phase === 'loading') {
+        phase = 'completing';
+        tweenStartP = p;
+        phaseElapsedMs = 0;
+        var remaining = Math.max(0, 1 - tweenStartP);
+        tweenDurationMs = clamp(remaining * 1200, 300, 1200);
+        ensureRaf();
+      } else if (phase === 'cycle-hold') {
+        beginFinalFade();
+      } else if (phase === 'cycle-fade') {
+        phase = 'final-fade-emblem';
+        if (host) {
+          host.setAttribute('aria-hidden', 'true');
+          host.removeAttribute('role');
+        }
+        ensureRaf();
+      }
     }
 
     function setProgress(val) {
@@ -578,16 +655,18 @@
     function onVisibilityChange() {
       if (destroyed) return;
       if (document.hidden) {
-        hiddenAt = performance.now();
         stopRaf();
-      } else if (hiddenAt !== null) {
-        var delta = performance.now() - hiddenAt;
-        hiddenAt = null;
-        animStartTs += delta;
-        loadStartTs += delta;
-        tweenStartTs += delta;
+      } else {
         lastFrameTs = performance.now();
-        if (phase === 'loading' || phase === 'completing') {
+        if (
+          phase === 'loading' ||
+          phase === 'cycle-hold' ||
+          phase === 'cycle-fade' ||
+          phase === 'completing' ||
+          phase === 'final-hold' ||
+          phase === 'final-fade' ||
+          phase === 'final-fade-emblem'
+        ) {
           ensureRaf();
         }
       }
@@ -617,6 +696,7 @@
         return {
           phase: phase,
           progress: p,
+          cycleCount: cycleCount,
           activeCount: activeCount,
           mounted: mounted,
           expectedMs: expectedMs,
