@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
 {% from "partials/catalog_delete_controls.html" import product_delete_control with context %}
-{% from "partials/product_price.html" import render_offer_ribbon, render_price %}
+{% from "partials/product_price.html" import render_offer_ribbon, render_price, render_stock_badge %}
 {% block content %}
 
 <!-- Page heading showing the brand name dynamically -->
@@ -26,6 +26,7 @@
         <h5 class="card-title">{{ p.name }}</h5>
         <!-- Product price -->
         {{ render_price(eff, 'mb-2', 'fw-bold text-maroon') }}
+        {{ render_stock_badge(p) }}
         {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
         <!-- Category info -->
         <p class="card-text"><small class="text-muted">Category: {{ brand }}</small></p>

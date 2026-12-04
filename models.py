@@ -50,7 +50,12 @@ class Order(db.Model):
     items = db.Column(db.JSON, nullable=False, default=list) # Array of line items: id, name, price, qty, size
     status_history = db.Column(db.JSON, nullable=False, default=list) # Array of {status, timestamp}
     delivered_at = db.Column(db.DateTime, nullable=True)
+    product_stock_restored = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault('product_stock_restored', False)
+        super().__init__(**kwargs)
     gifts = db.relationship('OrderGift', backref='order', lazy='select',
                             cascade='all, delete-orphan', order_by='OrderGift.id.asc()')
 
@@ -128,11 +133,14 @@ class Product(db.Model):
     brand = db.Column(db.String(100), nullable=False)
     price = db.Column(db.Float, nullable=False)
     img = db.Column(db.String(200), nullable=False)
+    stock = db.Column(db.Integer, nullable=True)  # NULL = untracked (always available)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
     is_premium = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def __init__(self, **kwargs):
         kwargs.setdefault('is_premium', False)
+        kwargs.setdefault('is_active', True)
         super().__init__(**kwargs)
 
     @property
@@ -148,6 +156,8 @@ class Product(db.Model):
             "sub_category": self.brand,
             "price": self.price,
             "img": self.img,
+            "stock": self.stock,
+            "is_active": self.is_active,
             "is_premium": self.is_premium
         }
 

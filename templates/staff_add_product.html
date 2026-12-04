@@ -49,19 +49,25 @@
         </div>
 
         <div class="row g-3 mb-3">
-          <div class="col-md-8">
+          <div class="col-md-6">
             <label class="form-label fw-semibold">Product Name <span class="text-danger">*</span></label>
             <input type="text" name="name" class="form-control" required placeholder="e.g. Royal Maroon Pure Kanchipuram Silk Saree">
             <div class="form-text">A descriptive title displayed on product cards and checkout.</div>
           </div>
 
-          <div class="col-md-4">
+          <div class="col-md-3">
             <label class="form-label fw-semibold">Price (₹) <span class="text-danger">*</span></label>
             <div class="input-group">
               <span class="input-group-text">₹</span>
               <input type="number" name="price" class="form-control" required min="1" step="0.01" placeholder="4999.00">
             </div>
             <div class="form-text">Selling price in INR.</div>
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Stock <small class="text-muted fw-normal">(optional)</small></label>
+            <input type="number" name="stock" class="form-control" min="0" step="1" placeholder="Blank = untracked">
+            <div class="form-text">Leave blank for untracked stock.</div>
           </div>
         </div>
 

@@ -18,7 +18,7 @@ import time
 import threading
 import math
 from dataclasses import dataclass
-from sqlalchemy import case, or_, event as sa_event
+from sqlalchemy import case, or_, null, event as sa_event
 from sqlalchemy.orm import joinedload
 from PIL import Image, ImageOps, UnidentifiedImageError
 from decimal import Decimal, ROUND_HALF_UP
@@ -463,6 +463,58 @@ def restore_order_gift_stock(order):
                 restored_any = True
     return restored_any
 
+def restore_order_product_stock(order):
+    """
+    Atomically restore tracked product stock for a cancelled order at most once (idempotent).
+    Runs inside the caller's active transaction and returns True if restored.
+    """
+    if not order:
+        return False
+    updated = (
+        db.session.query(Order)
+        .filter(
+            Order.id == order.id,
+            Order.product_stock_restored.is_(False),
+        )
+        .update({Order.product_stock_restored: True}, synchronize_session=False)
+    )
+    if updated != 1:
+        return False
+
+    qty_by_pid = defaultdict(int)
+    for item in (order.items or []):
+        try:
+            pid = int(item.get('id'))
+            qty = max(1, int(item.get('qty', 1)))
+        except (TypeError, ValueError):
+            continue
+        qty_by_pid[pid] += qty
+
+    for pid, qty in sorted(qty_by_pid.items()):
+        db.session.query(Product).filter(
+            Product.id == pid,
+            Product.stock.isnot(None),
+        ).update(
+            {Product.stock: Product.stock + qty},
+            synchronize_session=False,
+        )
+    return True
+
+def _parse_stock_input(raw_stock):
+    """Parse optional product stock input: blank -> None (untracked), else non-negative integer."""
+    if raw_stock is None:
+        return None
+    text = str(raw_stock).strip()
+    if not text:
+        return None
+    try:
+        val = int(text)
+    except ValueError:
+        raise ValueError("Stock must be a whole number (0 or higher), or left blank for untracked.")
+    if val < 0:
+        raise ValueError("Stock cannot be negative (enter 0 or higher, or leave blank).")
+    return val
+
 def parse_date(date_str):
     """Parse YYYY-MM-DD date string to a datetime.date object."""
     if not date_str or not str(date_str).strip():
@@ -609,19 +661,43 @@ def calculate_cart_pricing(raw_cart, when=None):
     if product_ids:
         products_by_id = {p.id: p for p in Product.query.filter(Product.id.in_(product_ids)).all()}
 
+    remaining_stock_by_pid = {
+        p.id: int(p.stock) for p in products_by_id.values() if p.stock is not None
+    }
     valid_lines = []
     notices = []
+    stock_changed = False
     for raw in raw_cart:
         pid = raw.get('id')
         prod = products_by_id.get(pid)
-        if not prod:
+        if not prod or not prod.is_active:
             name = raw.get('name') or f"Item #{pid}"
             notices.append(f"Notice: '{name}' is no longer available and was removed from your cart.")
+            stock_changed = True
             continue
         try:
             qty = max(1, int(raw.get('qty', 1)))
         except (TypeError, ValueError):
             qty = 1
+        if prod.stock is not None:
+            remaining = max(0, remaining_stock_by_pid.get(prod.id, 0))
+            if remaining <= 0:
+                if prod.stock <= 0:
+                    notices.append(f"Notice: '{prod.name}' is currently out of stock and was removed from your cart.")
+                else:
+                    notices.append(f"Notice: Only {prod.stock} unit(s) of '{prod.name}' are available; extra line was removed from your cart.")
+                stock_changed = True
+                continue
+            if qty > remaining:
+                qty = remaining
+                remaining_stock_by_pid[prod.id] = 0
+                notices.append(
+                    f"Notice: Only {prod.stock} unit(s) of '{prod.name}' are available. "
+                    f"Quantity in your cart was adjusted to {qty}."
+                )
+                stock_changed = True
+            else:
+                remaining_stock_by_pid[prod.id] = remaining - qty
         size = raw.get('size')
         valid_lines.append((raw, prod, qty, size))
 
@@ -689,6 +765,7 @@ def calculate_cart_pricing(raw_cart, when=None):
             "qty": qty,
             "size": size,
             "line_total": line_total,
+            "available_stock": prod.stock,
         })
 
     return {
@@ -700,6 +777,7 @@ def calculate_cart_pricing(raw_cart, when=None):
         "final_total": final_total,
         "total_items": total_items,
         "notices": notices,
+        "stock_changed": stock_changed,
     }
 
 # Load environment variables from .env file (if it exists)
@@ -1124,7 +1202,7 @@ def get_featured_products(limit=6):
 
     for cond in category_conditions:
         quota = 2 if len(featured) < 4 else 1
-        items = Product.query.filter(cond).order_by(Product.id.asc()).limit(quota).all()
+        items = Product.query.filter(cond, Product.is_active.is_(True)).order_by(Product.id.asc()).limit(quota).all()
         for item in items:
             if item.id not in seen_ids and len(featured) < limit:
                 featured.append(item)
@@ -1132,7 +1210,13 @@ def get_featured_products(limit=6):
 
     if len(featured) < limit:
         remaining_needed = limit - len(featured)
-        fillers = Product.query.filter(~Product.id.in_(seen_ids)).order_by(Product.id.asc()).limit(remaining_needed).all()
+        fillers = (
+            Product.query
+            .filter(~Product.id.in_(seen_ids), Product.is_active.is_(True))
+            .order_by(Product.id.asc())
+            .limit(remaining_needed)
+            .all()
+        )
         for f in fillers:
             featured.append(f)
             seen_ids.add(f.id)
@@ -1151,7 +1235,7 @@ def get_recommended_products(exclude_ids=None, limit=8):
     for ev in get_live_events():
         offer_product_ids.update(ev.product_ids)
 
-    query = Product.query
+    query = Product.query.filter(Product.is_active.is_(True))
     if exclude_set:
         query = query.filter(~Product.id.in_(exclude_set))
 
@@ -1255,7 +1339,11 @@ def offers():
         if eligible_ids:
             products = (
                 Product.query
-                .filter(Product.id.in_(eligible_ids), Product.is_premium.is_(False))
+                .filter(
+                    Product.id.in_(eligible_ids),
+                    Product.is_premium.is_(False),
+                    Product.is_active.is_(True),
+                )
                 .order_by(Product.id.asc())
                 .all()
             )
@@ -1342,7 +1430,15 @@ def logout():
 # Category view: show products in a given category.
 @app.route('/category/<string:category>')
 def category_view(category):
-    products = Product.query.filter(db.func.lower(Product.category) == category.lower()).order_by(Product.id).all()
+    products = (
+        Product.query
+        .filter(
+            db.func.lower(Product.category) == category.lower(),
+            Product.is_active.is_(True),
+        )
+        .order_by(Product.id)
+        .all()
+    )
     if not products:
         flash("Category not found.", "danger")
         return redirect(url_for('home'))
@@ -1352,9 +1448,8 @@ def category_view(category):
 @app.route('/product/<int:pid>')
 def product_detail(pid):
     product = get_product_by_id(pid)
-    if not product:
-        flash("Product not found.", "danger")
-        return redirect(url_for('home'))
+    if not product or (not product.is_active and session.get('user_role') not in ('staff', 'admin')):
+        abort(404)
     
     needs_sizing = True
     if product.brand == 'Sarees' or product.category.lower() == 'watches':
@@ -1390,7 +1485,7 @@ def submit_product_review(pid):
     if 'user_id' not in session:
         flash("Please sign in to write a review.", "warning")
         return redirect(url_for('product_detail', pid=pid))
-    product = Product.query.get_or_404(pid)
+    product = Product.query.filter(Product.id == pid, Product.is_active.is_(True)).first_or_404()
     try:
         rating = int(request.form.get('rating', '0'))
     except ValueError:
@@ -1427,9 +1522,13 @@ def add_to_cart(pid):
         return redirect(url_for('login'))
 
     product = get_product_by_id(pid)
-    if not product:
-        flash("Product not found.", "danger")
+    if not product or not product.is_active:
+        flash("This product is no longer available.", "warning")
         return redirect(url_for('home'))
+
+    if product.stock is not None and product.stock <= 0:
+        flash(f"Sorry, '{product.name}' is currently out of stock.", "warning")
+        return redirect(url_for('product_detail', pid=pid))
 
     size = request.args.get('size') or request.form.get('size')
     
@@ -1443,6 +1542,17 @@ def add_to_cart(pid):
         return redirect(url_for('product_detail', pid=pid))
 
     cart = session.get('cart', [])
+
+    if product.stock is not None:
+        current_pid_qty = sum(
+            max(1, int(it.get('qty', 1))) for it in cart if it.get('id') == product.id
+        )
+        if current_pid_qty + 1 > product.stock:
+            flash(
+                f"Only {product.stock} unit(s) of '{product.name}' are available and you already have {current_pid_qty} in your cart.",
+                "warning",
+            )
+            return redirect(request.referrer or url_for('view_cart'))
 
     eff_add = effective_price(product)
     # If product already in cart with same size, increase qty.
@@ -1540,7 +1650,8 @@ def update_qty(pid):
     for notice in pricing['notices']:
         flash(notice, "warning")
     session['cart'] = pricing['items']
-    flash("Quantity updated.", "success")
+    if not pricing['stock_changed']:
+        flash("Quantity updated.", "success")
     return redirect(url_for('view_cart'))
 
 # Checkout: process order
@@ -1552,19 +1663,54 @@ def checkout():
         
     raw_cart = session.get('cart', [])
     pricing = calculate_cart_pricing(raw_cart)
-    for notice in pricing['notices']:
-        flash(notice, "warning")
-
     cart = pricing['items']
-    session['cart'] = cart
 
-    if not cart:
+    if request.method == 'GET':
+        for notice in pricing['notices']:
+            flash(notice, "warning")
+        session['cart'] = cart
+        if not cart:
+            flash("Your cart is empty.", "warning")
+            return redirect(url_for('home'))
+        gift_info = get_gift_cart_summary(pricing['final_total'])
+        return render_template(
+            "checkout.html",
+            cart=cart,
+            pricing=pricing,
+            gift_info=gift_info,
+            gift_view=gift_info['gift_view'],
+            final_total=pricing['final_total']
+        )
+
+    # POST /checkout: if cart stock/availability changed before locking, fail whole order & keep cart intact
+    if not raw_cart:
         flash("Your cart is empty.", "warning")
         return redirect(url_for('home'))
 
     gift_info = get_gift_cart_summary(pricing['final_total'])
     gift_view = gift_info['gift_view']
     matched_tier = gift_info['current_tier']
+
+    if pricing['stock_changed'] or not cart:
+        for notice in pricing['notices']:
+            flash(notice, "warning")
+        flash(
+            "Your order was not placed because item stock or availability changed. Your cart has been left intact.",
+            "danger",
+        )
+        session['cart'] = raw_cart
+        return render_template(
+            "checkout.html",
+            cart=cart if cart else raw_cart,
+            pricing=pricing,
+            gift_info=gift_info,
+            gift_view=gift_view,
+            final_total=pricing['final_total']
+        ), 409
+
+    for notice in pricing['notices']:
+        flash(notice, "warning")
+    session['cart'] = cart
 
     if request.method == 'POST':
         phone = request.form.get('phone', '').strip()
@@ -1615,6 +1761,48 @@ def checkout():
 
         user = User.query.get(session['user_id'])
         
+        # Transaction start: atomic per-product stock check/decrement + order creation + gift stock decrement
+        qty_by_product = {}
+        name_by_product = {}
+        for item in cart:
+            pid = item['id']
+            qty_by_product[pid] = qty_by_product.get(pid, 0) + max(1, int(item.get('qty', 1)))
+            name_by_product[pid] = item.get('name') or f"Product #{pid}"
+
+        for pid, qty in sorted(qty_by_product.items()):
+            rows_updated = (
+                db.session.query(Product)
+                .filter(
+                    Product.id == pid,
+                    Product.is_active.is_(True),
+                    or_(Product.stock.is_(None), Product.stock >= qty),
+                )
+                .update(
+                    {
+                        Product.stock: db.case(
+                            (Product.stock.is_(None), null()),
+                            else_=Product.stock - qty,
+                        )
+                    },
+                    synchronize_session=False,
+                )
+            )
+            if rows_updated != 1:
+                db.session.rollback()
+                flash(
+                    f"Sorry, '{name_by_product[pid]}' ran out of stock or has insufficient quantity. "
+                    "Your order was not placed and your cart has been kept intact.",
+                    "danger",
+                )
+                return render_template(
+                    "checkout.html",
+                    cart=cart,
+                    pricing=pricing,
+                    gift_info=gift_info,
+                    gift_view=gift_view,
+                    final_total=pricing['final_total']
+                ), 409
+
         order = Order(
             user_id=user.id,
             customer_name=user.name,
@@ -1624,6 +1812,7 @@ def checkout():
             total_amount=pricing['final_total'],
             status='Pending',
             items=cart,
+            product_stock_restored=False,
             status_history=[{'status': 'Pending', 'timestamp': now_ist().strftime('%Y-%m-%d %H:%M:%S IST')}]
         )
         db.session.add(order)
@@ -1750,13 +1939,28 @@ def feedback():
 # Menswear landing page: shows list of brands.
 @app.route('/menswear')
 def menswear():
-    brands = [b[0] for b in db.session.query(Product.brand).filter(db.func.lower(Product.category) == 'menswear').group_by(Product.brand).order_by(db.func.min(Product.id)).all()]
+    brands = [
+        b[0] for b in db.session.query(Product.brand)
+        .filter(db.func.lower(Product.category) == 'menswear', Product.is_active.is_(True))
+        .group_by(Product.brand)
+        .order_by(db.func.min(Product.id))
+        .all()
+    ]
     return render_template("menswear.html", brands=brands)
 
 @app.route('/menswear/<string:brand>')
 def menswear_brand(brand):
     # Show products for a specific menswear brand
-    items = Product.query.filter(db.func.lower(Product.category) == 'menswear', Product.brand == brand).order_by(Product.id).all()
+    items = (
+        Product.query
+        .filter(
+            db.func.lower(Product.category) == 'menswear',
+            Product.brand == brand,
+            Product.is_active.is_(True),
+        )
+        .order_by(Product.id)
+        .all()
+    )
     if items:
         return render_template("brand.html", brand=brand, products=items,
                                ratings=product_rating_map([item.id for item in items]))
@@ -1766,13 +1970,28 @@ def menswear_brand(brand):
 
 @app.route('/womenswear')
 def womenswear():
-    brands = [b[0] for b in db.session.query(Product.brand).filter(db.func.lower(Product.category) == 'womenswear').group_by(Product.brand).order_by(db.func.min(Product.id)).all()]
+    brands = [
+        b[0] for b in db.session.query(Product.brand)
+        .filter(db.func.lower(Product.category) == 'womenswear', Product.is_active.is_(True))
+        .group_by(Product.brand)
+        .order_by(db.func.min(Product.id))
+        .all()
+    ]
     return render_template("womenswear.html", brands=brands)
 
 @app.route('/womenswear/<string:brand>')
 def womenswear_brand(brand):
     # Show products for a specific womenswear brand
-    items = Product.query.filter(db.func.lower(Product.category) == 'womenswear', Product.brand == brand).order_by(Product.id).all()
+    items = (
+        Product.query
+        .filter(
+            db.func.lower(Product.category) == 'womenswear',
+            Product.brand == brand,
+            Product.is_active.is_(True),
+        )
+        .order_by(Product.id)
+        .all()
+    )
     if items:
         return render_template("womenswear_brand.html", brand=brand, items=items,
                                ratings=product_rating_map([item.id for item in items]))
@@ -1782,13 +2001,28 @@ def womenswear_brand(brand):
 
 @app.route('/kidswear')
 def kidswear():
-    brands = [b[0] for b in db.session.query(Product.brand).filter(Product.category.in_(['Kidswear', 'Children Wear'])).group_by(Product.brand).order_by(db.func.min(Product.id)).all()]
+    brands = [
+        b[0] for b in db.session.query(Product.brand)
+        .filter(Product.category.in_(['Kidswear', 'Children Wear']), Product.is_active.is_(True))
+        .group_by(Product.brand)
+        .order_by(db.func.min(Product.id))
+        .all()
+    ]
     return render_template("kidswear.html", brands=brands)
 
 @app.route('/kidswear/<string:brand>')
 def kidswear_brand(brand):
     # Show products for a specific kidswear brand
-    items = Product.query.filter(Product.category.in_(['Kidswear', 'Children Wear']), Product.brand == brand).order_by(Product.id).all()
+    items = (
+        Product.query
+        .filter(
+            Product.category.in_(['Kidswear', 'Children Wear']),
+            Product.brand == brand,
+            Product.is_active.is_(True),
+        )
+        .order_by(Product.id)
+        .all()
+    )
     if items:
         return render_template("kidswear_brand.html", brand=brand, items=items,
                                ratings=product_rating_map([item.id for item in items]))
@@ -1798,13 +2032,28 @@ def kidswear_brand(brand):
 
 @app.route('/watches')
 def watches():
-    brands = [b[0] for b in db.session.query(Product.brand).filter(db.func.lower(Product.category) == 'watches').group_by(Product.brand).order_by(db.func.min(Product.id)).all()]
+    brands = [
+        b[0] for b in db.session.query(Product.brand)
+        .filter(db.func.lower(Product.category) == 'watches', Product.is_active.is_(True))
+        .group_by(Product.brand)
+        .order_by(db.func.min(Product.id))
+        .all()
+    ]
     return render_template("watches.html", brands=brands)
 
 @app.route('/watches/<string:brand>')
 def watches_brand(brand):
     # Show products for a specific watches brand
-    items = Product.query.filter(db.func.lower(Product.category) == 'watches', Product.brand == brand).order_by(Product.id).all()
+    items = (
+        Product.query
+        .filter(
+            db.func.lower(Product.category) == 'watches',
+            Product.brand == brand,
+            Product.is_active.is_(True),
+        )
+        .order_by(Product.id)
+        .all()
+    )
     if items:
         return render_template("watches_brand.html", brand=brand, products=items,
                                ratings=product_rating_map([item.id for item in items]))
@@ -1929,6 +2178,7 @@ def cancel_order(order_id):
         history.append({'status': 'Cancelled', 'timestamp': datetime.datetime.utcnow().isoformat()})
         order.status_history = history
         restored = restore_order_gift_stock(order)
+        restore_order_product_stock(order)
         db.session.commit()
         if restored:
             clear_gift_tier_cache()
@@ -1974,6 +2224,7 @@ def update_order_status(order_id):
         restored = False
         if new_status == 'Cancelled':
             restored = restore_order_gift_stock(order)
+            restore_order_product_stock(order)
         history = list(order.status_history or [])
         history.append({
             'status': new_status,
@@ -2275,14 +2526,20 @@ def admin_event_products(event_id):
     )
     linked_product_ids = {p.id for p in linked_products}
 
-    query = Product.query
+    query = Product.query.filter(Product.is_active.is_(True))
     if search_query:
         query = query.filter(Product.name.ilike(f"%{search_query}%"))
     if selected_category:
         query = query.filter(db.func.lower(Product.category) == selected_category.lower())
 
     available_products = query.order_by(Product.name.asc()).all()
-    categories = [c[0] for c in db.session.query(Product.category).distinct().order_by(Product.category).all()]
+    categories = [
+        c[0] for c in db.session.query(Product.category)
+        .filter(Product.is_active.is_(True))
+        .distinct()
+        .order_by(Product.category)
+        .all()
+    ]
 
     return render_template(
         'admin_event_products.html',
@@ -2302,6 +2559,10 @@ def admin_event_product_add(event_id):
     event = Event.query.get_or_404(event_id)
     product_id = request.form.get('product_id', type=int)
     product = Product.query.get_or_404(product_id)
+
+    if not product.is_active:
+        flash(f"Cannot add '{product.name}': Removed products are excluded from promotional events.", "danger")
+        return redirect(url_for('admin_event_products', event_id=event.id))
 
     if product.is_premium:
         flash(f"Cannot add '{product.name}': Premium products are strictly excluded from all promotional events.", "danger")
@@ -2327,7 +2588,10 @@ def admin_event_product_add_category(event_id):
         return redirect(url_for('admin_event_products', event_id=event.id))
 
     non_premium_products = (
-        Product.query.filter(db.func.lower(Product.category) == category.lower())
+        Product.query.filter(
+            db.func.lower(Product.category) == category.lower(),
+            Product.is_active.is_(True),
+        )
         .filter(Product.is_premium == False)
         .all()
     )
@@ -2360,6 +2624,10 @@ def admin_product_toggle_premium(product_id):
     """Toggle a product's premium status. If set to premium, automatically unlink from events."""
     product = Product.query.get_or_404(product_id)
     product.is_premium = not product.is_premium
+
+    if not product.is_active:
+        flash(f"Cannot add '{product.name}': Removed products are excluded from promotional events.", "danger")
+        return redirect(url_for('admin_event_products', event_id=event.id))
 
     if product.is_premium:
         EventProduct.query.filter_by(product_id=product.id).delete()
@@ -2629,7 +2897,7 @@ def admin_gift_item_delete(item_id):
 def staff_dashboard():
     orders_count = Order.query.count()
     pending_orders_count = Order.query.filter_by(status='Pending').count()
-    products_count = Product.query.count()
+    products_count = Product.query.filter(Product.is_active.is_(True)).count()
     pending_proposals_count = PendingProduct.query.filter_by(status='pending').count()
     recent_orders = Order.query.order_by(Order.id.desc()).limit(10).all()
     feedback_entries = Feedback.query.order_by(Feedback.created_at.desc(), Feedback.id.desc()).all()
@@ -2688,6 +2956,7 @@ def staff_add_product():
         category = request.form.get('category', '').strip()
         brand = request.form.get('brand', '').strip()
         price_str = request.form.get('price', '').strip()
+        stock_str = request.form.get('stock', '')
         image = request.files.get('image')
 
         if not name or not category or not brand or not price_str:
@@ -2696,10 +2965,16 @@ def staff_add_product():
 
         try:
             price = float(price_str)
-            if price <= 0:
+            if price <= 0 or math.isnan(price) or math.isinf(price):
                 raise ValueError()
         except ValueError:
             flash("Please provide a valid positive price.", "warning")
+            return redirect(url_for('staff_add_product'))
+
+        try:
+            stock_val = _parse_stock_input(stock_str)
+        except ValueError as err:
+            flash(str(err), "warning")
             return redirect(url_for('staff_add_product'))
 
         try:
@@ -2714,7 +2989,9 @@ def staff_add_product():
             category=category,
             brand=brand,
             price=price,
-            img=img_url
+            img=img_url,
+            stock=stock_val,
+            is_active=True,
         )
         db.session.add(new_product)
         db.session.commit()
@@ -2723,7 +3000,13 @@ def staff_add_product():
         return redirect(url_for('staff_add_product'))
 
     # Distinct brands for autocomplete/suggestions
-    existing_brands = [b[0] for b in db.session.query(Product.brand).distinct().order_by(Product.brand).all()]
+    existing_brands = [
+        b[0] for b in db.session.query(Product.brand)
+        .filter(Product.is_active.is_(True))
+        .distinct()
+        .order_by(Product.brand)
+        .all()
+    ]
     return render_template('staff_add_product.html', existing_brands=existing_brands)
 
 # --- STAFF ORDER MANAGEMENT ---
@@ -2747,6 +3030,7 @@ def staff_update_order_status(order_id):
         restored = False
         if new_status == 'Cancelled':
             restored = restore_order_gift_stock(order)
+            restore_order_product_stock(order)
         history = list(order.status_history or [])
         updater = session.get('user_name', 'Staff')
         history.append({
@@ -2996,10 +3280,15 @@ def delete_category_safely(category_name, brand_name):
     return count
 
 @app.route('/staff/catalog')
+@app.route('/staff/products')
 @staff_required
 def staff_catalog():
+    search_query = request.args.get('q', '').strip()
+    selected_category = request.args.get('category', '').strip()
+
     cat_rows = (
         db.session.query(Product.category, Product.brand, db.func.count(Product.id))
+        .filter(Product.is_active.is_(True))
         .group_by(Product.category, Product.brand)
         .order_by(Product.category.asc(), Product.brand.asc())
         .all()
@@ -3008,13 +3297,135 @@ def staff_catalog():
         {"category": c, "brand": b, "count": cnt}
         for c, b, cnt in cat_rows
     ]
-    products = Product.query.order_by(Product.category.asc(), Product.brand.asc(), Product.id.asc()).all()
-    return render_template('staff_catalog.html', categories=categories, products=products)
+
+    all_categories = [
+        c[0] for c in db.session.query(Product.category).distinct().order_by(Product.category.asc()).all()
+    ]
+    prod_query = Product.query
+    if search_query:
+        pattern = f"%{search_query}%"
+        prod_query = prod_query.filter(
+            or_(
+                Product.name.ilike(pattern),
+                Product.brand.ilike(pattern),
+                Product.category.ilike(pattern),
+            )
+        )
+    if selected_category:
+        prod_query = prod_query.filter(db.func.lower(Product.category) == selected_category.lower())
+
+    products = prod_query.order_by(Product.category.asc(), Product.brand.asc(), Product.id.asc()).all()
+    return render_template(
+        'staff_catalog.html',
+        categories=categories,
+        products=products,
+        all_categories=all_categories,
+        search_query=search_query,
+        selected_category=selected_category,
+    )
+
+@app.route('/staff/products/<int:pid>/edit', methods=['GET', 'POST'])
+@staff_required
+def staff_edit_product(pid):
+    product = Product.query.get_or_404(pid)
+    existing_brands = [b[0] for b in db.session.query(Product.brand).distinct().order_by(Product.brand.asc()).all()]
+    existing_categories = [c[0] for c in db.session.query(Product.category).distinct().order_by(Product.category.asc()).all()]
+
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        category = request.form.get('category', '').strip()
+        brand = request.form.get('brand', '').strip()
+        price_str = request.form.get('price', '').strip()
+        stock_str = request.form.get('stock', '')
+        image = request.files.get('image')
+
+        if not name or not category or not brand or not price_str:
+            flash("Name, category, brand, and price are required.", "warning")
+            return render_template(
+                'staff_product_edit.html',
+                product=product,
+                existing_brands=existing_brands,
+                existing_categories=existing_categories,
+            ), 400
+
+        try:
+            price = float(price_str)
+            if price <= 0 or math.isnan(price) or math.isinf(price):
+                raise ValueError()
+        except ValueError:
+            flash("Price must be a positive number greater than 0.", "warning")
+            return render_template(
+                'staff_product_edit.html',
+                product=product,
+                existing_brands=existing_brands,
+                existing_categories=existing_categories,
+            ), 400
+
+        try:
+            stock_val = _parse_stock_input(stock_str)
+        except ValueError as err:
+            flash(str(err), "warning")
+            return render_template(
+                'staff_product_edit.html',
+                product=product,
+                existing_brands=existing_brands,
+                existing_categories=existing_categories,
+            ), 400
+
+        if image and image.filename:
+            try:
+                replace_product_image(product, image)
+            except ValueError as err:
+                db.session.rollback()
+                flash(str(err), "warning")
+                return render_template(
+                    'staff_product_edit.html',
+                    product=product,
+                    existing_brands=existing_brands,
+                    existing_categories=existing_categories,
+                ), 400
+
+        product.name = name
+        product.category = category
+        product.brand = brand
+        product.price = price
+        product.stock = stock_val
+        db.session.commit()
+        clear_event_cache()
+        flash(f"Product '{product.name}' was updated.", "success")
+        return redirect(url_for('staff_catalog'))
+
+    return render_template(
+        'staff_product_edit.html',
+        product=product,
+        existing_brands=existing_brands,
+        existing_categories=existing_categories,
+    )
+
+@app.route('/staff/products/<int:pid>/remove', methods=['POST'])
+@staff_required
+def staff_remove_product(pid):
+    product = Product.query.get_or_404(pid)
+    product.is_active = False
+    db.session.commit()
+    clear_event_cache()
+    flash(f"Product '{product.name}' was removed from the store.", "info")
+    return redirect(request.referrer or url_for('staff_catalog'))
+
+@app.route('/staff/products/<int:pid>/restore', methods=['POST'])
+@staff_required
+def staff_restore_product(pid):
+    product = Product.query.get_or_404(pid)
+    product.is_active = True
+    db.session.commit()
+    clear_event_cache()
+    flash(f"Product '{product.name}' was restored to the store.", "success")
+    return redirect(request.referrer or url_for('staff_catalog'))
 
 @app.route('/admin/delete-product/<int:pid>', methods=['POST'])
 @admin_required
 def admin_delete_product(pid):
-    product = Product.query.get_or_404(pid)
+    product = Product.query.filter(Product.id == pid, Product.is_active.is_(True)).first_or_404()
     name = product.name
     delete_product_safely(product)
     DeletionRequest.query.filter_by(request_type='DELETE_PRODUCT', target_id=pid, status='Pending').update(

@@ -14,3 +14,11 @@
     {% endif %}
   </div>
 {% endmacro %}
+
+{% macro render_stock_badge(product, extra_class='mb-2') %}
+  {% if product and product.stock is not none and product.stock <= 0 %}
+    <div class="{{ extra_class }}">
+      <span class="badge bg-secondary">Out of stock</span>
+    </div>
+  {% endif %}
+{% endmacro %}

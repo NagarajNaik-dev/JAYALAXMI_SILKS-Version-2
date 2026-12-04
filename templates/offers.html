@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
-{% from "partials/product_price.html" import render_offer_ribbon, render_price %}
+{% from "partials/product_price.html" import render_offer_ribbon, render_price, render_stock_badge %}
 
 {% block content %}
 <div class="container py-4">
@@ -68,6 +68,7 @@
                   </a>
                 </h6>
                 {{ render_price(eff, 'mb-2', 'fw-bold text-maroon fs-5') }}
+                {{ render_stock_badge(p) }}
                 {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
                 <a href="{{ url_for('product_detail', pid=p.id) }}" class="btn btn-sm btn-outline-maroon w-100 mt-auto">
                   View Details

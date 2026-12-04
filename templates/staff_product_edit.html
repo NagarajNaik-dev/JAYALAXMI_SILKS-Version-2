@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-9 col-xl-8">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+      <div>
+        <h2 class="text-maroon mb-1"><i class="bi bi-pencil-square me-2"></i>Edit Product #{{ product.id }}</h2>
+        <p class="text-muted mb-0">Update catalog details, pricing, stock, or replace the product image.</p>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="{{ url_for('staff_catalog') }}" class="btn btn-outline-maroon btn-sm">
+          <i class="bi bi-arrow-left me-1"></i>Back to Catalog
+        </a>
+      </div>
+    </div>
+
+    <div class="card premium-card p-4 p-md-5 bg-white">
+      <div class="d-flex flex-wrap align-items-center gap-3 mb-4 pb-3 border-bottom">
+        <img src="{{ product.img|product_img_url }}"
+             onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
+             alt="{{ product.name }}" class="rounded border" style="width: 72px; height: 72px; object-fit: cover;">
+        <div>
+          <h5 class="mb-1">{{ product.name }}</h5>
+          <div class="d-flex flex-wrap gap-2">
+            {% if product.is_active %}
+              <span class="badge bg-success">Active on Storefront</span>
+            {% else %}
+              <span class="badge bg-danger">Removed from Storefront</span>
+            {% endif %}
+            {% if product.is_premium %}
+              <span class="badge bg-warning text-dark">Premium (Admin Controlled)</span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <form method="post" action="{{ url_for('staff_edit_product', pid=product.id) }}" enctype="multipart/form-data">
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Category <span class="text-danger">*</span></label>
+            <input type="text" name="category" class="form-control" list="categoriesList" value="{{ product.category }}" required>
+            <datalist id="categoriesList">
+              {% for c in existing_categories %}
+              <option value="{{ c }}">
+              {% endfor %}
+            </datalist>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Brand / Collection <span class="text-danger">*</span></label>
+            <input type="text" name="brand" class="form-control" list="brandsList" value="{{ product.brand }}" required>
+            <datalist id="brandsList">
+              {% for b in existing_brands %}
+              <option value="{{ b }}">
+              {% endfor %}
+            </datalist>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Product Name <span class="text-danger">*</span></label>
+            <input type="text" name="name" class="form-control" value="{{ product.name }}" required>
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Price (₹) <span class="text-danger">*</span></label>
+            <div class="input-group">
+              <span class="input-group-text">₹</span>
+              <input type="number" name="price" class="form-control" value="{{ '%.2f'|format(product.price) }}" min="0.01" step="0.01" required>
+            </div>
+            <div class="form-text">Only affects future orders.</div>
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Stock <small class="text-muted fw-normal">(blank = untracked)</small></label>
+            <input type="number" name="stock" class="form-control" value="{{ product.stock if product.stock is not none else '' }}" min="0" step="1" placeholder="Untracked">
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <label class="form-label fw-semibold">Replace Image <small class="text-muted fw-normal">(optional)</small></label>
+          <input class="form-control" type="file" name="image" accept="image/*">
+          <div class="form-text">Leave blank to keep the current image. Accepted: PNG, JPG/JPEG, WebP (max 5 MB).</div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
+          <button type="submit" class="btn btn-gold btn-lg fw-bold px-4">
+            <i class="bi bi-check2-circle me-1"></i>Save Changes
+          </button>
+          <a href="{{ url_for('staff_catalog') }}" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

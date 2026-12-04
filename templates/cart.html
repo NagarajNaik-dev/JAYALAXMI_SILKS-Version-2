@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
-{% from "partials/product_price.html" import render_offer_ribbon, render_price %}
+{% from "partials/product_price.html" import render_offer_ribbon, render_price, render_stock_badge %}
 {% block content %}
 
 <!-- Cart heading -->
@@ -48,7 +48,7 @@
       <td style="max-width:120px;">
         <form method="post" action="{{ url_for('update_qty', pid=item.id) }}" class="d-flex">
           {% if item.size %}<input type="hidden" name="size" value="{{ item.size }}">{% endif %}
-          <input type="number" name="qty" value="{{ item.qty }}" min="1" class="form-control me-2">
+          <input type="number" name="qty" value="{{ item.qty }}" min="1" {% if item.available_stock is not none %}max="{{ item.available_stock }}"{% endif %} class="form-control me-2">
           <button class="btn btn-maroon btn-sm">Update</button>
         </form>
       </td>
@@ -209,7 +209,11 @@
             </a>
           </h4>
           {{ render_price(eff, 'mb-2', 'fw-bold text-maroon') }}
+          {{ render_stock_badge(p) }}
           {{ render_rating(ratings.get(p.id, {'average': 0, 'count': 0})) }}
+          {% if p.stock is not none and p.stock <= 0 %}
+            <button type="button" class="btn btn-sm btn-secondary w-100 mt-auto" disabled>Out of stock</button>
+          {% else %}
           <form method="post" action="{{ url_for('add_to_cart', pid=p.id) }}" class="mt-auto pt-2">
             {% if needs_sizing %}
               <select name="size" class="form-select form-select-sm mb-2" aria-label="Select size for {{ p.name }}" required>
@@ -223,6 +227,7 @@
               <i class="bi bi-cart-plus me-1" aria-hidden="true"></i>Add to Cart
             </button>
           </form>
+          {% endif %}
         </div>
       </div>
     </div>
