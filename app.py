@@ -2,8 +2,8 @@
 # Flask for web framework, render_template for HTML pages,
 # request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
 # models.py holds our database setup and User/Feedback models.
-from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, g, has_request_context, has_app_context
-from models import db, User, Feedback, Order, PendingProduct, Product, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct, DeletionRequest, GiftTier, GiftTierItem, OrderGift
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, g, has_request_context, has_app_context, make_response
+from models import db, User, Feedback, Order, PendingProduct, Product, ProductImage, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct, DeletionRequest, GiftTier, GiftTierItem, OrderGift
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 from authlib.integrations.flask_client import OAuth
@@ -708,6 +708,12 @@ load_dotenv()
 # Initialize the Flask app. The instance_relative_config=True lets us keep
 # config and database files in a separate "instance" folder.
 app = Flask(__name__, instance_relative_config=True)
+app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024
+
+@app.errorhandler(413)
+def request_entity_too_large(error):
+    flash("Uploaded file is too large. Maximum allowed size is 5 MB.", "warning")
+    return redirect(request.referrer or url_for('home')) if request.method == 'POST' and not app.config.get('TESTING') else ("Uploaded file exceeds 5 MB limit.", 413)
 RETURN_WINDOW_DAYS = 7
 RETURN_REASONS = ['wrong size', 'defective/damaged', 'not as described', 'wrong item', 'other']
 RETURN_STATUSES = ['Requested', 'Approved', 'Rejected', 'Received', 'Refunded', 'Exchanged']
@@ -939,18 +945,101 @@ def resolve_product_image_disk_path(img_value):
             pass
     return None, None
 
+def has_valid_image_magic_bytes(raw_data: bytes) -> bool:
+    """Verify real image magic bytes for PNG, JPEG, or WebP."""
+    if not raw_data:
+        return False
+    if raw_data.startswith(b'\x89PNG\r\n\x1a\n'):
+        return True
+    if raw_data.startswith(b'\xff\xd8\xff'):
+        return True
+    if len(raw_data) >= 12 and raw_data[:4] == b'RIFF' and raw_data[8:12] == b'WEBP':
+        return True
+    return False
+
+def process_uploaded_image(upload, max_dim=1000, output_format='WEBP', quality=85, require_ext=False):
+    """
+    Shared Pillow image validation and normalization helper.
+    Verifies filename, extension (if required), content_type, 5 MB limit, magic bytes,
+    Pillow verify(), EXIF orientation, RGB conversion, and thumbnail resize.
+    Returns (processed_bytes, content_type).
+    """
+    if not upload or not upload.filename:
+        raise ValueError("An image file is required.")
+    if require_ext:
+        ext = os.path.splitext(upload.filename)[1].lstrip('.').lower()
+        if ext not in ALLOWED_PRODUCT_IMAGE_EXTS:
+            raise ValueError("Unsupported image type. Please upload a PNG, JPG/JPEG, or WebP image.")
+    if upload.content_type not in RETURN_PHOTO_CONTENT_TYPES:
+        raise ValueError("Photos must be PNG, JPG/JPEG, or WebP images.")
+    raw_data = upload.read()
+    if not raw_data:
+        raise ValueError("The uploaded image file is empty.")
+    if len(raw_data) > MAX_PRODUCT_IMAGE_BYTES:
+        raise ValueError("Image size must be 5 MB or smaller.")
+    if not has_valid_image_magic_bytes(raw_data):
+        raise ValueError("File magic bytes do not match a valid PNG, JPG/JPEG, or WebP image.")
+    try:
+        with Image.open(io.BytesIO(raw_data)) as image:
+            if image.format not in RETURN_PHOTO_FORMATS:
+                raise ValueError("Each photo must be a PNG, JPG/JPEG, or WebP image.")
+            image.verify()
+        with Image.open(io.BytesIO(raw_data)) as image:
+            image = ImageOps.exif_transpose(image).convert('RGB')
+            image.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            fmt_upper = output_format.upper()
+            if fmt_upper == 'WEBP':
+                image.save(output, format='WEBP', quality=quality)
+                mime = 'image/webp'
+            else:
+                image.save(output, format='JPEG', quality=quality, optimize=True)
+                mime = 'image/jpeg'
+            normalized = output.getvalue()
+    except (UnidentifiedImageError, OSError):
+        raise ValueError("One of the selected files is not a valid image.")
+    return normalized, mime
+
+def save_product_image_to_db(upload):
+    """Process an uploaded product image and persist it as a ProductImage row."""
+    data, content_type = process_uploaded_image(
+        upload, max_dim=1000, output_format='WEBP', quality=85, require_ext=True
+    )
+    img_row = ProductImage(
+        content_type=content_type,
+        data=data,
+        byte_size=len(data),
+    )
+    db.session.add(img_row)
+    db.session.flush()
+    return img_row, f"/media/product/{img_row.id}"
+
+def replace_product_image(product, upload):
+    """Create a new ProductImage row, point product.img to it, and delete the old one best-effort."""
+    old_img = product.img
+    img_row, new_url = save_product_image_to_db(upload)
+    product.img = new_url
+    db.session.flush()
+    _cleanup_unreferenced_product_image(old_img)
+    return img_row, new_url
+
+@app.template_filter('product_img_url')
 @app.template_filter('product_image_url')
-def product_image_url(img_value):
-    """Return a safe, encoded URL for a product image, or the on-brand placeholder if missing."""
-    ref = normalize_product_image_ref(img_value)
-    if not ref:
+def product_img_url(img_value):
+    """Return '/...' or 'http...' as-is; otherwise resolve existing static images as before."""
+    if img_value is None:
         return url_for('static', filename=PRODUCT_PLACEHOLDER_STATIC)
-    if ref[0] == 'url':
-        return ref[1]
-    _, resolved_rel = resolve_product_image_disk_path(img_value)
+    raw = str(img_value).strip()
+    if not raw or raw.lower() in ('none', 'null'):
+        return url_for('static', filename=PRODUCT_PLACEHOLDER_STATIC)
+    if raw.startswith('/') or raw.startswith(('http://', 'https://')):
+        return raw
+    _, resolved_rel = resolve_product_image_disk_path(raw)
     if not resolved_rel:
         return url_for('static', filename=PRODUCT_PLACEHOLDER_STATIC)
     return url_for('static', filename=f'images/{resolved_rel}')
+
+product_image_url = product_img_url
 
 @app.context_processor
 def inject_image_helpers():
@@ -967,47 +1056,12 @@ def inject_image_helpers():
         except Exception:
             pass
     return {
-        "product_image_url": product_image_url,
+        "product_img_url": product_img_url,
+        "product_image_url": product_img_url,
         "product_placeholder_url": url_for('static', filename=PRODUCT_PLACEHOLDER_STATIC),
         "pending_deletion_products": pending_products,
         "pending_deletion_categories": pending_categories,
     }
-
-def save_uploaded_product_image(file_storage, prefix=""):
-    """Validate and save an uploaded product image under a safe ASCII UUID filename."""
-    if not file_storage or not file_storage.filename:
-        raise ValueError("A product image is required.")
-    ext = os.path.splitext(file_storage.filename)[1].lstrip('.').lower()
-    if ext not in ALLOWED_PRODUCT_IMAGE_EXTS:
-        raise ValueError("Unsupported image type. Please upload a JPG, JPEG, PNG, or WEBP image.")
-    raw_bytes = file_storage.read()
-    if not raw_bytes:
-        raise ValueError("The uploaded image file is empty.")
-    if len(raw_bytes) > MAX_PRODUCT_IMAGE_BYTES:
-        raise ValueError("Image size must be 5 MB or smaller.")
-    try:
-        with Image.open(io.BytesIO(raw_bytes)) as img_check:
-            img_check.verify()
-    except (UnidentifiedImageError, Exception):
-        raise ValueError("The selected file is not a valid or readable image.")
-
-    images_dir = os.path.join(app.static_folder, 'images')
-    os.makedirs(images_dir, exist_ok=True)
-    filename = f"{prefix}{uuid.uuid4().hex}.{ext}"
-    dest_path = os.path.join(images_dir, filename)
-    try:
-        with open(dest_path, 'wb') as out_f:
-            out_f.write(raw_bytes)
-        if not os.path.isfile(dest_path) or os.path.getsize(dest_path) <= 0:
-            raise IOError("Written file missing or empty.")
-    except Exception as exc:
-        if os.path.exists(dest_path):
-            try:
-                os.remove(dest_path)
-            except OSError:
-                pass
-        raise ValueError(f"Failed to save product image: {exc}")
-    return filename
 
 # Jinja template filters for clean, professional currency formatting
 @app.template_filter('currency')
@@ -1146,27 +1200,7 @@ def active_return_request(order_id):
     ).order_by(ReturnRequest.created_at.desc()).first()
 
 def process_return_photo(upload):
-    if not upload or not upload.filename:
-        raise ValueError("Each selected photo must have a filename.")
-    if upload.content_type not in RETURN_PHOTO_CONTENT_TYPES:
-        raise ValueError("Photos must be PNG, JPG/JPEG, or WebP images.")
-    raw_data = upload.read()
-    if len(raw_data) > RETURN_PHOTO_MAX_BYTES:
-        raise ValueError("Each photo must be 5 MB or smaller.")
-    try:
-        with Image.open(io.BytesIO(raw_data)) as image:
-            if image.format not in RETURN_PHOTO_FORMATS:
-                raise ValueError("Each photo must be a PNG, JPG/JPEG, or WebP image.")
-            image.verify()
-        with Image.open(io.BytesIO(raw_data)) as image:
-            image = ImageOps.exif_transpose(image).convert('RGB')
-            image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
-            output = io.BytesIO()
-            image.save(output, format='JPEG', quality=85, optimize=True)
-            normalized = output.getvalue()
-    except (UnidentifiedImageError, OSError):
-        raise ValueError("One of the selected files is not a valid image.")
-    return normalized, 'image/jpeg'
+    return process_uploaded_image(upload, max_dim=1200, output_format='JPEG', quality=85, require_ext=False)
 
 def return_photo_access_allowed(return_request):
     return (
@@ -1184,6 +1218,22 @@ def review_is_verified(user_id, product_id):
 @app.route('/favicon.ico')
 def favicon():
     return app.send_static_file('favicon.ico')
+
+@app.route('/media/product/<int:image_id>')
+def serve_product_image(image_id):
+    """Serve permanently persisted product images from the database."""
+    img_row = ProductImage.query.get_or_404(image_id)
+    etag = f'"product-img-{img_row.id}-{img_row.byte_size}"'
+    if request.headers.get('If-None-Match') == etag:
+        resp = make_response(b'', 304)
+        resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+        resp.headers['ETag'] = etag
+        return resp
+    resp = make_response(img_row.data)
+    resp.mimetype = img_row.content_type
+    resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    resp.headers['ETag'] = etag
+    return resp
 
 # Home page
 @app.route('/')
@@ -2653,7 +2703,7 @@ def staff_add_product():
             return redirect(url_for('staff_add_product'))
 
         try:
-            filename = save_uploaded_product_image(image)
+            _, img_url = save_product_image_to_db(image)
         except ValueError as err:
             flash(str(err), "warning")
             return redirect(url_for('staff_add_product'))
@@ -2664,7 +2714,7 @@ def staff_add_product():
             category=category,
             brand=brand,
             price=price,
-            img=filename
+            img=img_url
         )
         db.session.add(new_product)
         db.session.commit()
@@ -2867,14 +2917,14 @@ def propose_product():
         image = request.files.get('image')
         
         try:
-            filename = save_uploaded_product_image(image, prefix="prop_")
+            _, img_url = save_product_image_to_db(image)
         except ValueError as err:
             flash(str(err), "warning")
             return redirect(url_for('propose_product'))
 
         proposal = PendingProduct(
             name=name, category=category, brand=brand,
-            price=float(price), image_filename=filename,
+            price=float(price), image_filename=img_url,
             proposed_by_id=session['user_id']
         )
         db.session.add(proposal)
@@ -2895,17 +2945,29 @@ def admin_approvals():
     return render_template('admin_approvals.html', pending=pending, deletion_requests=deletion_requests)
 
 def _cleanup_unreferenced_product_image(img_filename):
-    """Remove a local image file from static/images only if no Product or PendingProduct still references it."""
+    """Remove a DB ProductImage row or legacy local static file if no Product or PendingProduct references it."""
     if not img_filename:
         return
+    still_used_prod = Product.query.filter(Product.img == img_filename).first()
+    still_used_pend = PendingProduct.query.filter(
+        PendingProduct.image_filename == img_filename,
+        PendingProduct.status == 'pending',
+    ).first()
+    if still_used_prod or still_used_pend:
+        return
+
+    if str(img_filename).startswith('/media/product/'):
+        try:
+            img_id = int(str(img_filename).rsplit('/', 1)[-1])
+            ProductImage.query.filter_by(id=img_id).delete(synchronize_session=False)
+        except (ValueError, Exception):
+            pass
+        return
+
     ref = normalize_product_image_ref(img_filename)
     if not ref or ref[0] != 'local':
         return
     rel_path = ref[1]
-    still_used_prod = Product.query.filter(Product.img == img_filename).first()
-    still_used_pend = PendingProduct.query.filter(PendingProduct.image_filename == img_filename).first()
-    if still_used_prod or still_used_pend:
-        return
     candidate = os.path.join(app.static_folder, 'images', rel_path)
     if os.path.isfile(candidate):
         try:
@@ -3069,6 +3131,8 @@ def update_approval(pid, action):
         flash(f"Product '{proposal.name}' approved and added to catalog!", "success")
     elif action == 'reject':
         proposal.status = 'rejected'
+        db.session.flush()
+        _cleanup_unreferenced_product_image(proposal.image_filename)
         db.session.commit()
         flash("Product rejected.", "warning")
     return redirect(url_for('admin_approvals'))

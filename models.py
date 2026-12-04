@@ -111,6 +111,15 @@ class PendingProduct(db.Model):
     status = db.Column(db.String(20), default='pending') # pending, approved, rejected
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
+
+class ProductImage(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    content_type = db.Column(db.String(50), nullable=False)
+    data = db.Column(db.LargeBinary, nullable=False)
+    byte_size = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
 # Product model for storing catalog items
 class Product(db.Model):
     id = db.Column(db.Integer, primary_key=True)
