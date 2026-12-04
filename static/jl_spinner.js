@@ -2,22 +2,18 @@
   'use strict';
 
   var TIMELINE_MS = 2100;
-  var DEFAULT_ESTIMATE_MS = 1200;
-  var EMA_ALPHA = 0.3;
-  var MIN_ESTIMATE_MS = 500;
-  var MAX_ESTIMATE_MS = 5000;
-  var CAP_PROGRESS = 0.92;
-  var GLOW_THRESHOLD = 0.915;
-  var DEFAULT_SHOW_DELAY_MS = 250;
+  var DEFAULT_TYPICAL_MS = 300;
+  var HIST_MAX_SAMPLES = 5;
   var MIN_CYCLE1_MS = 600;
   var MAX_CYCLE1_MS = 2400;
   var REPEAT_CYCLE_MS = 2400;
   var CYCLE_HOLD_MS = 250;
   var CYCLE_FADE_MS = 250;
-  var HOLD_MS = 35;
-  var FADE_MS = 110;
+  var CHAIN_WINDOW_MS = 80;
+  var CAP_PROGRESS = 0.92;
+  var GLOW_THRESHOLD = 0.915;
   var MAX_FRAME_DT_MS = 100;
-  var EMA_PREFIX = 'jl_spinner_ema_v1:';
+  var HIST_PREFIX = 'jl_spinner_hist_v1:';
   var NAV_PENDING_KEY = 'jl_spinner_nav_pending_v1';
   var SILK_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
@@ -45,23 +41,31 @@
 
   function readEstimate(key) {
     try {
-      var raw = window.sessionStorage.getItem(EMA_PREFIX + (key || 'default'));
-      if (!raw) return DEFAULT_ESTIMATE_MS;
-      var parsed = parseFloat(raw);
-      if (!isFinite(parsed)) return DEFAULT_ESTIMATE_MS;
-      return clamp(parsed, MIN_ESTIMATE_MS, MAX_ESTIMATE_MS);
+      var raw = window.sessionStorage.getItem(HIST_PREFIX + (key || 'default'));
+      if (!raw) return DEFAULT_TYPICAL_MS;
+      var arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || arr.length === 0) return DEFAULT_TYPICAL_MS;
+      var sorted = arr.slice().sort(function (a, b) { return a - b; });
+      var mid = Math.floor(sorted.length / 2);
+      var med = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      return isFinite(med) ? clamp(med, 50, 10000) : DEFAULT_TYPICAL_MS;
     } catch (e) {
-      return DEFAULT_ESTIMATE_MS;
+      return DEFAULT_TYPICAL_MS;
     }
   }
 
   function recordEstimate(key, durationMs) {
     if (!isFinite(durationMs) || durationMs <= 0) return;
     try {
-      var prev = readEstimate(key);
-      var next = EMA_ALPHA * durationMs + (1 - EMA_ALPHA) * prev;
-      var clamped = clamp(next, MIN_ESTIMATE_MS, MAX_ESTIMATE_MS);
-      window.sessionStorage.setItem(EMA_PREFIX + (key || 'default'), String(Math.round(clamped)));
+      var storageKey = HIST_PREFIX + (key || 'default');
+      var raw = window.sessionStorage.getItem(storageKey);
+      var arr = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(arr)) arr = [];
+      arr.push(Math.round(clamp(durationMs, 1, 30000)));
+      if (arr.length > HIST_MAX_SAMPLES) {
+        arr = arr.slice(arr.length - HIST_MAX_SAMPLES);
+      }
+      window.sessionStorage.setItem(storageKey, JSON.stringify(arr));
     } catch (e) {
       // sessionStorage unavailable
     }
@@ -146,7 +150,7 @@
     var defaultOverlay = options.overlay || 'none';
     var defaultScrim = Boolean(options.scrim);
     var label = options.label || 'Loading';
-    var showDelayMs = options.showDelayMs !== undefined ? options.showDelayMs : DEFAULT_SHOW_DELAY_MS;
+    var explicitShowDelay = options.showDelayMs !== undefined ? options.showDelayMs : null;
     var defaultContainer = options.container || null;
     var key = options.key || 'default';
 
@@ -166,14 +170,18 @@
     var p = 0;
     var determinateProgress = null;
     var loadStartTs = 0;
+    var lastDoneTs = 0;
     var lastFrameTs = 0;
     var phaseElapsedMs = 0;
     var cycleCount = 0;
     var cycleDurationMs = MIN_CYCLE1_MS;
     var emblemOpacity = 1;
     var tweenStartP = 0;
-    var tweenDurationMs = 300;
-    var expectedMs = DEFAULT_ESTIMATE_MS;
+    var tweenDurationMs = 120;
+    var wrapHoldMs = 20;
+    var wrapFadeMs = 80;
+    var expectedMs = DEFAULT_TYPICAL_MS;
+    var showDelayMs = explicitShowDelay !== null ? explicitShowDelay : clamp(1.25 * DEFAULT_TYPICAL_MS, 150, 500);
     var reduced = false;
     var mounted = false;
     var destroyed = false;
@@ -341,10 +349,7 @@
       mounted = true;
 
       host = document.createElement('div');
-      host.className = 'jl-spinner-host jl-overlay-' + activeOverlay + (activeScrim ? ' jl-scrim' : '');
-      if (reduced || prefersReducedMotion()) {
-        host.classList.add('jl-entering');
-      }
+      host.className = 'jl-spinner-host jl-overlay-' + activeOverlay + (activeScrim ? ' jl-scrim' : '') + ' jl-entering';
       host.setAttribute('role', 'status');
       host.setAttribute('aria-label', label);
       applySize(host);
@@ -405,11 +410,42 @@
       phaseElapsedMs = 0;
       if (host) {
         host.style.pointerEvents = 'none';
+        host.style.transition = 'opacity ' + Math.round(wrapFadeMs) + 'ms ease';
         host.setAttribute('aria-hidden', 'true');
         host.removeAttribute('role');
         host.classList.add('jl-fade');
       }
       ensureRaf();
+    }
+
+    function computeStateAtElapsed(elapsedMs) {
+      if (elapsedMs < cycleDurationMs) {
+        return {
+          phase: 'loading',
+          p: clamp(elapsedMs / cycleDurationMs, 0, 1),
+          phaseElapsedMs: elapsedMs,
+          cycleCount: 0,
+          cycleDurationMs: cycleDurationMs,
+          emblemOpacity: 1
+        };
+      }
+      var rem = elapsedMs - cycleDurationMs;
+      var cCount = 0;
+      while (true) {
+        if (rem < CYCLE_HOLD_MS) {
+          return { phase: 'cycle-hold', p: 1, phaseElapsedMs: rem, cycleCount: cCount, cycleDurationMs: cCount === 0 ? cycleDurationMs : REPEAT_CYCLE_MS, emblemOpacity: 1 };
+        }
+        rem -= CYCLE_HOLD_MS;
+        if (rem < CYCLE_FADE_MS) {
+          return { phase: 'cycle-fade', p: 1, phaseElapsedMs: rem, cycleCount: cCount, cycleDurationMs: cCount === 0 ? cycleDurationMs : REPEAT_CYCLE_MS, emblemOpacity: 1 - clamp(rem / CYCLE_FADE_MS, 0, 1) };
+        }
+        rem -= CYCLE_FADE_MS;
+        cCount += 1;
+        if (rem < REPEAT_CYCLE_MS) {
+          return { phase: 'loading', p: clamp(rem / REPEAT_CYCLE_MS, 0, 1), phaseElapsedMs: rem, cycleCount: cCount, cycleDurationMs: REPEAT_CYCLE_MS, emblemOpacity: 1 };
+        }
+        rem -= REPEAT_CYCLE_MS;
+      }
     }
 
     function tick(now) {
@@ -474,25 +510,27 @@
         if (tNorm >= 1) {
           p = 1;
           phase = 'final-hold';
-          phaseElapsedMs = 0;
+          phaseElapsedMs = Math.max(0, phaseElapsedMs - tweenDurationMs);
         }
         rafId = requestAnimationFrame(tick);
       } else if (phase === 'final-hold') {
-        if (phaseElapsedMs >= HOLD_MS) {
+        if (phaseElapsedMs >= wrapHoldMs) {
+          var overshoot = Math.max(0, phaseElapsedMs - wrapHoldMs);
           beginFinalFade();
+          phaseElapsedMs = overshoot;
         } else {
           rafId = requestAnimationFrame(tick);
         }
       } else if (phase === 'final-fade') {
-        if (phaseElapsedMs >= FADE_MS) {
+        if (phaseElapsedMs >= wrapFadeMs) {
           unmount();
         } else {
           rafId = requestAnimationFrame(tick);
         }
       } else if (phase === 'final-fade-emblem') {
-        emblemOpacity = 1 - clamp(phaseElapsedMs / FADE_MS, 0, 1);
+        emblemOpacity = 1 - clamp(phaseElapsedMs / wrapFadeMs, 0, 1);
         if (spinnerEl) spinnerEl.style.opacity = String(emblemOpacity);
-        if (phaseElapsedMs >= FADE_MS) {
+        if (phaseElapsedMs >= wrapFadeMs) {
           unmount();
         } else {
           rafId = requestAnimationFrame(tick);
@@ -545,12 +583,12 @@
         clearTimers();
         if (host) {
           host.style.pointerEvents = '';
+          host.style.transition = '';
           host.classList.remove('jl-fade');
           host.removeAttribute('aria-hidden');
           host.setAttribute('role', 'status');
         }
         setMainBusy(true);
-        loadStartTs = performance.now();
         if (phase === 'completing') {
           phase = 'loading';
           phaseElapsedMs = p * cycleDurationMs;
@@ -566,29 +604,51 @@
 
       if (activeCount > 1) return;
 
+      var nowTs = performance.now();
+      var isChained = lastDoneTs > 0 && (nowTs - lastDoneTs) <= CHAIN_WINDOW_MS;
+
       expectedMs = readEstimate(key);
+      showDelayMs = explicitShowDelay !== null ? explicitShowDelay : clamp(1.25 * expectedMs, 150, 500);
       cycleDurationMs = clamp(expectedMs * 1.1, MIN_CYCLE1_MS, MAX_CYCLE1_MS);
       cycleCount = 0;
-      loadStartTs = performance.now();
+      if (!isChained) {
+        loadStartTs = nowTs;
+      }
       phaseElapsedMs = 0;
       emblemOpacity = 1;
       p = 0;
       determinateProgress = null;
 
       if (showDelayMs <= 0) {
-        phase = 'loading';
+        var elapsedNow = Math.max(0, nowTs - loadStartTs);
+        var syncNow = computeStateAtElapsed(elapsedNow);
+        phase = syncNow.phase;
+        p = syncNow.p;
+        phaseElapsedMs = syncNow.phaseElapsedMs;
+        cycleCount = syncNow.cycleCount;
+        cycleDurationMs = syncNow.cycleDurationMs;
+        emblemOpacity = syncNow.emblemOpacity;
         mount();
+        if (spinnerEl && emblemOpacity < 1) spinnerEl.style.opacity = String(emblemOpacity);
         ensureRaf();
       } else {
         phase = 'waiting';
         clearTimers();
+        var waitRemaining = isChained ? Math.max(0, showDelayMs - (nowTs - loadStartTs)) : showDelayMs;
         addTimer(function () {
           if (phase !== 'waiting' || activeCount <= 0 || destroyed || isIntroActive()) return;
-          phase = 'loading';
-          phaseElapsedMs = 0;
+          var elapsedAtShow = Math.max(0, performance.now() - loadStartTs);
+          var syncState = computeStateAtElapsed(elapsedAtShow);
+          phase = syncState.phase;
+          p = syncState.p;
+          phaseElapsedMs = syncState.phaseElapsedMs;
+          cycleCount = syncState.cycleCount;
+          cycleDurationMs = syncState.cycleDurationMs;
+          emblemOpacity = syncState.emblemOpacity;
           mount();
+          if (spinnerEl && emblemOpacity < 1) spinnerEl.style.opacity = String(emblemOpacity);
           ensureRaf();
-        }, showDelayMs);
+        }, waitRemaining);
       }
     }
 
@@ -597,9 +657,10 @@
       if (activeCount > 0) activeCount -= 1;
       if (activeCount > 0) return;
 
-      if (loadStartTs > 0) {
-        recordEstimate(key, performance.now() - loadStartTs);
-      }
+      var nowTs = performance.now();
+      lastDoneTs = nowTs;
+      var realL = loadStartTs > 0 ? Math.max(1, nowTs - loadStartTs) : DEFAULT_TYPICAL_MS;
+      recordEstimate(key, realL);
 
       if (phase === 'waiting') {
         clearTimers();
@@ -616,6 +677,11 @@
       }
       setMainBusy(false);
 
+      // Wrap-up scaled to real load time L (worst case <= 460ms + <=16ms frame quant <= 480ms)
+      var scaledW = clamp(0.25 * realL, 80, 290);
+      wrapHoldMs = clamp(0.05 * realL, 0, 40);
+      wrapFadeMs = clamp(0.10 * realL, 60, 130);
+
       if (reduced && (phase === 'loading' || phase === 'cycle-hold' || phase === 'cycle-fade')) {
         phase = 'final-hold';
         phaseElapsedMs = 0;
@@ -627,14 +693,13 @@
         phase = 'completing';
         tweenStartP = p;
         phaseElapsedMs = 0;
-        var remaining = Math.max(0, 1 - tweenStartP);
-        tweenDurationMs = clamp(remaining * 320, 100, 235);
+        tweenDurationMs = scaledW;
         ensureRaf();
       } else if (phase === 'cycle-hold') {
         beginFinalFade();
       } else if (phase === 'cycle-fade') {
         phase = 'final-fade-emblem';
-        phaseElapsedMs = (1 - emblemOpacity) * FADE_MS;
+        phaseElapsedMs = (1 - emblemOpacity) * wrapFadeMs;
         if (host) {
           host.setAttribute('aria-hidden', 'true');
           host.removeAttribute('role');
@@ -732,7 +797,6 @@
     overlay: 'page',
     scrim: false,
     label: 'Loading page',
-    showDelayMs: DEFAULT_SHOW_DELAY_MS,
     key: 'route:' + (typeof location !== 'undefined' ? location.pathname : '/')
   });
 
@@ -757,13 +821,24 @@
     return Boolean(el && el.closest && el.closest('[data-no-spinner]'));
   }
 
-  function isCrossOriginBackgroundHost(urlStr) {
+  function isBackgroundOrAssetRequest(urlStr) {
     if (!urlStr) return false;
     try {
       var u = new URL(urlStr, window.location.href);
-      if (u.origin === window.location.origin) return false;
-      // Exclude third-party background chat/analytics traffic (e.g., IBM Watson Assistant)
-      if (/watson\.appdomain\.cloud$|ibm\.com$/i.test(u.hostname)) {
+      // Opt out third-party background chat, fonts, and CDN assets
+      if (u.origin !== window.location.origin) {
+        if (/watson\.appdomain\.cloud$|ibm\.com$|fonts\.googleapis\.com$|fonts\.gstatic\.com$|cdn\.jsdelivr\.net$/i.test(u.hostname)) {
+          return true;
+        }
+      }
+      // Opt out static assets (images, fonts, stylesheets, scripts) and background polling/analytics/suggest paths
+      if (/\.(png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot|css|js)(\?.*)?$/i.test(u.pathname)) {
+        return true;
+      }
+      if (/^\/?(favicon\.ico|static\/)/i.test(u.pathname)) {
+        return true;
+      }
+      if (/\/(analytics|telemetry|metrics|ping|poll|heartbeat|suggest|autocomplete|prefetch)\b/i.test(u.pathname)) {
         return true;
       }
       return false;
@@ -850,7 +925,7 @@
           hasNoSpinnerHeader(init.headers) ||
           (input && hasNoSpinnerHeader(input.headers)) ||
           hasNoSpinnerAttr(triggerEl) ||
-          isCrossOriginBackgroundHost(urlStr);
+          isBackgroundOrAssetRequest(urlStr);
 
         if (optedOut) {
           return origFetch.apply(this, arguments);
@@ -911,7 +986,7 @@
       XHRProto.open = function (method, url) {
         this.__jlMethod = String(method || 'GET').toUpperCase();
         this.__jlUrl = String(url || '');
-        this.__jlNoSpinner = isCrossOriginBackgroundHost(this.__jlUrl);
+        this.__jlNoSpinner = isBackgroundOrAssetRequest(this.__jlUrl);
         return origOpen.apply(this, arguments);
       };
 
@@ -1132,6 +1207,6 @@
     get page() {
       return pageSpinner;
     },
-    SHOW_DELAY_MS: DEFAULT_SHOW_DELAY_MS
+    SHOW_DELAY_MS: clamp(1.25 * DEFAULT_TYPICAL_MS, 150, 500)
   };
 })(window);
