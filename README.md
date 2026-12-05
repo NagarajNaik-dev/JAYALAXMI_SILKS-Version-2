@@ -42,27 +42,6 @@ The project focuses on reliable checkout rules and practical operational workflo
 - Manage event offers, event-product links, premium products, and complimentary-gift tiers.
 - Moderate product reviews and oversee store-wide orders and catalog activity.
 
-## Screenshots
-
-| Screen | Capture |
-|---|---|
-| Homepage with event | ![Homepage hero, festive event offer, featured products, and categories](docs/screenshots/homepage-event.jpeg) |
-| Festive banner and offers | ![Active seasonal banner and eligible product offers](docs/screenshots/02-festive-banner.jpeg) |
-| Intro animation | ![First-visit Jayalaxmi Silks intro animation](docs/screenshots/03-intro-animation.png) |
-| Product detail and reviews | ![Product details and reviews](docs/screenshots/04-product-detail-reviews.jpeg) |
-| Cart and gifts | ![Cart totals and complimentary gifts](docs/screenshots/05-cart-gifts.jpeg) |
-| Checkout | ![Checkout review and cash-on-delivery order form](docs/screenshots/06-checkout.jpeg) |
-| Order confirmation | ![Order success page](docs/screenshots/07-order-success.jpeg) |
-| Orders and exchange | ![Customer order history and exchange request](docs/screenshots/08-my-orders-exchange.jpeg) |
-| Staff dashboard | ![Staff dashboard](docs/screenshots/09-staff-dashboard.jpeg) |
-| Staff exchange queue | ![Staff exchange queue](docs/screenshots/10-staff-exchange-queue.jpeg) |
-| Admin events | ![Admin event management](docs/screenshots/11-admin-events.jpeg) |
-| Admin gifts | ![Admin gift tier management](docs/screenshots/12-admin-gifts.jpeg) |
-| Admin dashboard | ![Admin dashboard](docs/screenshots/13-admin-dashboard.jpeg) |
-| Mobile homepage | ![Responsive mobile homepage](docs/screenshots/14-mobile-home.jpeg) |
-| Chatbot | ![IBM watsonx Assistant web chat](docs/screenshots/15-chatbot.png) |
-| Admin event products | ![Admin assigning products to a festive event](docs/screenshots/16-admin-event-products.jpeg) |
-
 ## Architecture
 
 Flask renders the storefront templates and serves application routes. The chatbot is the IBM watsonx Assistant Web Chat embed in the shared base template; its browser widget loads from IBM's hosted web-chat script.
@@ -237,6 +216,27 @@ erDiagram
 | `event`, `event_product` | Time-bounded offers and event-to-product links. |
 | `gift_tier`, `gift_tier_item`, `order_gift` | Complimentary-gift thresholds, options, and order snapshots. |
 | `deletion_request` | Staff requests for admin-reviewed catalog deletions. |
+
+## Screenshots
+
+| Screen | Capture |
+|---|---|
+| Homepage with event | ![Homepage hero, festive event offer, featured products, and categories](docs/screenshots/homepage-event.jpeg) |
+| Festive banner and offers | ![Active seasonal banner and eligible product offers](docs/screenshots/02-festive-banner.jpeg) |
+| Intro animation | ![First-visit Jayalaxmi Silks intro animation](docs/screenshots/03-intro-animation.png) |
+| Product detail and reviews | ![Product details and reviews](docs/screenshots/04-product-detail-reviews.jpeg) |
+| Cart and gifts | ![Cart totals and complimentary gifts](docs/screenshots/05-cart-gifts.jpeg) |
+| Checkout | ![Checkout review and cash-on-delivery order form](docs/screenshots/06-checkout.jpeg) |
+| Order confirmation | ![Order success page](docs/screenshots/07-order-success.jpeg) |
+| Orders and exchange | ![Customer order history and exchange request](docs/screenshots/08-my-orders-exchange.jpeg) |
+| Staff dashboard | ![Staff dashboard](docs/screenshots/09-staff-dashboard.jpeg) |
+| Staff exchange queue | ![Staff exchange queue](docs/screenshots/10-staff-exchange-queue.jpeg) |
+| Admin events | ![Admin event management](docs/screenshots/11-admin-events.jpeg) |
+| Admin gifts | ![Admin gift tier management](docs/screenshots/12-admin-gifts.jpeg) |
+| Admin dashboard | ![Admin dashboard](docs/screenshots/13-admin-dashboard.jpeg) |
+| Mobile homepage | ![Responsive mobile homepage](docs/screenshots/14-mobile-home.jpeg) |
+| Chatbot | ![IBM watsonx Assistant web chat](docs/screenshots/15-chatbot.png) |
+| Admin event products | ![Admin assigning products to a festive event](docs/screenshots/16-admin-event-products.jpeg) |
 
 ## Engineering highlights
 
