@@ -19,6 +19,36 @@ Staff tools cover catalog updates, order fulfillment, feedback, and exchange req
 Admin tools manage staff access, product proposals, seasonal events, and complimentary-gift tiers.
 The project focuses on reliable checkout rules and practical operational workflows rather than a separate frontend or payment platform.
 
+## Engineering highlights
+
+### One server-side pricing path
+
+`calculate_cart_pricing` re-reads current products and is used by cart and checkout; the resulting priced lines and total are saved to the order. The Part 3 script checks six cart/checkout/order scenarios, including event discounts, multi-item discounts, premium items, and changed offers.
+
+### Historical order-line prices
+
+Each JSON line records the unit price paid, original price, event and multi-item discounts, and event identifiers. Exchange quotes use the saved purchase price instead of a product's later catalog price.
+
+### Conditional inventory updates
+
+Checkout updates tracked stock with a conditional database update inside the order transaction; insufficient stock rolls the order back. Tests cover simultaneous checkouts, exchange dispatch races, gift stock, and exact-once restoration.
+
+### Measured event and gift caching
+
+The event cache is process-local, request-aware, and invalidated on committed changes. In `test_part3.py`, category event queries measured 2 cold / 0 warm; `test_part4.py` measured gift-tier queries at 1 cold / 0 warm for cart and 0 warm for checkout.
+
+### IST-aware business dates
+
+Shared time helpers use a fixed UTC+05:30 offset and treat naive datetimes as UTC before conversion. Event windows, gift eligibility, and exchange timing use these helpers; `test_part1.py` verifies the offset and rounding behavior.
+
+### Exchange-only return policy
+
+Customers can request an exchange for an eligible delivered order within the configured seven-day window. The policy does not promise cash refunds or store credit for a lower-priced replacement; staff records any amount due for a higher-priced replacement.
+
+### Image normalization and role gates
+
+Uploads are checked for allowed image signatures and decoded by Pillow, then orientation-corrected, converted, resized, and re-encoded before database storage. Staff and admin routes are guarded by role decorators, with separate customer access checks for return photos.
+
 ## Features
 
 ### Customer
@@ -237,36 +267,6 @@ erDiagram
 | Mobile homepage | ![Responsive mobile homepage](docs/screenshots/14-mobile-home.jpeg) |
 | Chatbot | ![IBM watsonx Assistant web chat](docs/screenshots/15-chatbot.png) |
 | Admin event products | ![Admin assigning products to a festive event](docs/screenshots/16-admin-event-products.jpeg) |
-
-## Engineering highlights
-
-### One server-side pricing path
-
-`calculate_cart_pricing` re-reads current products and is used by cart and checkout; the resulting priced lines and total are saved to the order. The Part 3 script checks six cart/checkout/order scenarios, including event discounts, multi-item discounts, premium items, and changed offers.
-
-### Historical order-line prices
-
-Each JSON line records the unit price paid, original price, event and multi-item discounts, and event identifiers. Exchange quotes use the saved purchase price instead of a product's later catalog price.
-
-### Conditional inventory updates
-
-Checkout updates tracked stock with a conditional database update inside the order transaction; insufficient stock rolls the order back. Tests cover simultaneous checkouts, exchange dispatch races, gift stock, and exact-once restoration.
-
-### Measured event and gift caching
-
-The event cache is process-local, request-aware, and invalidated on committed changes. In `test_part3.py`, category event queries measured 2 cold / 0 warm; `test_part4.py` measured gift-tier queries at 1 cold / 0 warm for cart and 0 warm for checkout.
-
-### IST-aware business dates
-
-Shared time helpers use a fixed UTC+05:30 offset and treat naive datetimes as UTC before conversion. Event windows, gift eligibility, and exchange timing use these helpers; `test_part1.py` verifies the offset and rounding behavior.
-
-### Exchange-only return policy
-
-Customers can request an exchange for an eligible delivered order within the configured seven-day window. The policy does not promise cash refunds or store credit for a lower-priced replacement; staff records any amount due for a higher-priced replacement.
-
-### Image normalization and role gates
-
-Uploads are checked for allowed image signatures and decoded by Pillow, then orientation-corrected, converted, resized, and re-encoded before database storage. Staff and admin routes are guarded by role decorators, with separate customer access checks for return photos.
 
 ## Security
 
