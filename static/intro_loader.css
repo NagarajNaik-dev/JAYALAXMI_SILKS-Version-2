@@ -1,12 +1,18 @@
+/* Styles the first-visit intro markup in templates/partials/intro_loader.html. */
+/* templates/base.html loads this stylesheet for shared pages. */
+/* Rules cover the overlay, emblem, title, tagline, and motion preferences. */
+/* If you remember one thing: intro state classes drive its staged animation. */
 /* =========================================================================
    JAYALAXMI SILKS FIRST-VISIT INTRO LOADER (SCOPED WITH .intro- PREFIX)
    ========================================================================= */
 
+/* Prevent background scrolling while the intro overlay is active. */
 html.intro-active,
 html.intro-active body {
   overflow: hidden !important;
 }
 
+/* Full-screen overlay and its show or fade states. */
 .intro-overlay {
   --intro-maroon: #A80E34;
   --intro-maroon-backdrop: rgba(168, 14, 52, 0.86);
@@ -47,6 +53,7 @@ html.intro-active .intro-overlay {
   pointer-events: none;
 }
 
+/* Center the complete brand mark inside the overlay. */
 .intro-brand-lockup {
   display: flex;
   flex-direction: column;
@@ -78,6 +85,7 @@ html.intro-active .intro-overlay {
 /* =========================================================================
    STEP 1 (0.0s - 1.1s): CENTER DOT & SYMMETRICAL SCROLL BRACKETS
    ========================================================================= */
+/* Size and position the emblem before the title reveal. */
 .intro-emblem-wrapper {
   width: min(270px, 72vw);
   height: auto;
@@ -92,6 +100,7 @@ html.intro-active .intro-overlay {
   transform: translateY(0px);
 }
 
+/* Keep the inline emblem SVG responsive inside its wrapper. */
 #intro-emblem {
   display: block;
   width: 100%;
@@ -99,6 +108,7 @@ html.intro-active .intro-overlay {
   overflow: visible;
 }
 
+/* Center spark states used to begin the emblem reveal. */
 .intro-center-dot {
   opacity: 0;
   transform-origin: 150px 65px;
@@ -149,6 +159,7 @@ html.intro-active .intro-overlay {
   }
 }
 
+/* Prepare the scroll paths for their progress-driven drawing animation. */
 .intro-scroll-path {
   opacity: 0;
 }

@@ -1,3 +1,8 @@
+{# Admin-only GET /admin/dashboard; it extends base.html. #}
+{# Route passes orders, user_count, staff_count, and pending_approvals_count. #}
+{# It also passes feedback_entries and unread_feedback_count. #}
+{# Sections: shortcuts, account and order summaries, order actions, and feedback. #}
+{# If you only remember one thing: this page gathers the main admin work in one view. #}
 {% extends "base.html" %}
 {% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}

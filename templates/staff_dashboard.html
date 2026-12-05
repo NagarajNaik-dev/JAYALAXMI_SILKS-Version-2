@@ -1,3 +1,9 @@
+{# GET /staff/dashboard for staff and admins; it extends base.html. #}
+{# Route passes orders_count, pending_orders_count, and products_count. #}
+{# It also passes proposal counts, recent_orders, and feedback_entries. #}
+{# unread_feedback_count is passed for the feedback badge. #}
+{# Sections: work links, catalog and order metrics, action cards, and recent orders. #}
+{# If you only remember one thing: this is the starting point for staff workflows. #}
 {% extends "base.html" %}
 {% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}

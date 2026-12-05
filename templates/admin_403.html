@@ -1,3 +1,7 @@
+{# Shared access-denied page used by admin/staff guards and ownership checks. #}
+{# It extends base.html and receives no route-specific values. #}
+{# Section: explains the denial and links back to the public home page. #}
+{# If you only remember one thing: a denied request may come from any protected area. #}
 {% extends "base.html" %}
 {% block content %}
 <div class="row justify-content-center mt-5">

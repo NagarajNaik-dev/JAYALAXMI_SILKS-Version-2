@@ -1,3 +1,8 @@
+{# Signed-in customer's cart page; the cart route passes cart, pricing, gift_info, #}
+{# recommended_products, and ratings. Shared context adds event and navigation data. #}
+{# Sections: quantities, savings, gifts, checkout summary, and empty-cart picks. #}
+{# Used by view_cart; extends base and imports rating and product-price partials. #}
+{# If you only remember one thing: cart prices are recalculated by the server. #}
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
 {% from "partials/product_price.html" import render_offer_ribbon, render_price, render_stock_badge %}

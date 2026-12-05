@@ -1,3 +1,8 @@
+{# Signed-in customer's checkout page; the checkout route passes cart, pricing, #}
+{# gift_info, gift_view, and final_total, plus shared currency and Terms context. #}
+{# Sections: shipping form, optional gift choices, and order totals. #}
+{# Used by checkout; extends base.html and posts shipping details back to that route. #}
+{# If you only remember one thing: checkout validates prices on the server. #}
 {% extends "base.html" %}
 {% block content %}
 <h2 class="mb-4">Checkout</h2>

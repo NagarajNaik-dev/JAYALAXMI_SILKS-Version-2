@@ -1,3 +1,7 @@
+{# GET /staff/returns/<return_id> for staff and admins; it extends base.html. #}
+{# The route passes return_request, statuses, allowed_statuses, and a normalizer. #}
+{# Sections: order, exchange, amounts, photos, status update, and staff notes. #}
+{# Staff update exchange status, payment, stock flags, and notes here. #}
 {% extends "base.html" %}
 {% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}

@@ -1,3 +1,8 @@
+{# Product-rating macro imported by product lists, cart, and brand pages. #}
+{# It receives a rating dictionary with average and count and returns star markup. #}
+{# If you only remember one thing: no reviews display empty stars and a zero count. #}
+{# Render five stars and the average/count, or an empty rating when count is zero. #}
+{# Input: rating dictionary. Output: accessible, display-only rating markup. #}
 {% macro render_rating(rating) -%}
 {% set average = rating.get('average', 0) %}
 {% set count = rating.get('count', 0) %}

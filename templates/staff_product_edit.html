@@ -1,3 +1,7 @@
+{# GET and POST /staff/products/<pid>/edit for staff and admins; extends base.html. #}
+{# The route passes product, existing_brands, and existing_categories. #}
+{# Sections: product details, price, stock, image replacement, and save action. #}
+{# Remember: price edits apply to future orders, not existing orders. #}
 {% extends "base.html" %}
 {% block content %}
 <div class="row justify-content-center">

@@ -1,3 +1,7 @@
+{# Admin-only GET /admin/approvals; it extends base.html. #}
+{# The route passes pending product proposals and deletion_requests. #}
+{# Sections: proposal review and staff deletion-request review. #}
+{# If you only remember one thing: admins decide whether pending requests proceed. #}
 {% extends "base.html" %}
 {% block content %}
 <div class="row mb-4">

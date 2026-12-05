@@ -1,3 +1,7 @@
+{# Admin-only GET and POST event form; it extends base.html. #}
+{# The route passes event=None for creation or the existing event for editing. #}
+{# Sections: event details, theme, discount, banner text, IST dates, and activation. #}
+{# Remember: web discounts and store messages are separate. #}
 {% extends "base.html" %}
 
 {% block content %}

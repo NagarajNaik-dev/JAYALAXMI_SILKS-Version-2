@@ -1,3 +1,7 @@
+{# GET /staff/orders for staff and admins; it extends base.html. #}
+{# The route passes orders; shared helpers format saved prices and customer emails. #}
+{# Sections: search, status filters, order list, detail modals, and status updates. #}
+{# If you only remember one thing: staff update fulfillment status from this page. #}
 {% extends "base.html" %}
 {% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}

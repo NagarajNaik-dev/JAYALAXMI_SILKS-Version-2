@@ -1,3 +1,6 @@
+# This standalone command seeds the catalog in the configured database.
+# It imports app.py and models.py; the README explains how to run it.
+# If you only remember one thing: it updates existing catalog IDs.
 """
 seed_products.py — Seed the product catalog into the database (SQLite or Supabase Postgres).
 
@@ -305,6 +308,9 @@ PRODUCTS_DATA = {
 }
 
 
+# Seed PRODUCTS_DATA, updating existing IDs and inserting missing products.
+# It takes no arguments, returns nothing, and commits the catalog changes.
+# The script entry point calls it; it may reset the PostgreSQL ID sequence.
 def seed():
     with app.app_context():
         # Ensure tables exist

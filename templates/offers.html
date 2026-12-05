@@ -1,3 +1,8 @@
+{# Public event-offers page; the offers route passes products, live_events, #}
+{# active_banner_event, and ratings for the current promotional catalog. #}
+{# Sections: event details, eligible product cards, or an empty-offers message. #}
+{# Used by offers; extends base.html and imports rating and product-price partials. #}
+{# If you only remember one thing: the route supplies currently eligible products. #}
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
 {% from "partials/product_price.html" import render_offer_ribbon, render_price, render_stock_badge %}

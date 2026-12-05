@@ -1,3 +1,7 @@
+{# Deletion-request dialog included by staff_catalog.html for staff sessions. #}
+{# Button data supplies the target; the form submits its type, name, and reason. #}
+{# Sections: request details, optional reason, and cancel or submit actions. #}
+{# If you only remember one thing: staff send requests for admin review here. #}
 {% if session.get('user_role') == 'staff' %}
 <div class="modal fade" id="requestDeletionModal" tabindex="-1" aria-labelledby="requestDeletionModalLabel" aria-hidden="true">
   <div class="modal-dialog">

@@ -1,3 +1,10 @@
+{# Deletion controls imported by staff_catalog.html. #}
+{# The macro receives category, brand, optional count, and optional CSS class. #}
+{# It outputs direct admin delete or staff request controls based on session role. #}
+{# If you only remember one thing: staff request deletion; admins delete directly. #}
+{# Return a role-specific button or form for one catalog category. #}
+{# category and brand identify the target; count affects the admin warning text. #}
+{# extra_class is optional styling; rendering this macro does not write to storage. #}
 {% macro category_delete_control(category, brand, count=None, extra_class='') %}
   {% if session.get('user_role') == 'admin' %}
     <form method="post" action="{{ url_for('admin_delete_category') }}" class="d-inline {{ extra_class }}"

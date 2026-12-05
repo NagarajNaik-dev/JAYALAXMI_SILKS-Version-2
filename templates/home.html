@@ -1,3 +1,8 @@
+{# Public storefront homepage; the home route passes featured_products and ratings. #}
+{# Shared context supplies active_banner_event, pricing filters, and image helpers. #}
+{# Sections: hero, event, featured items, categories, and trust signal. #}
+{# Used by home; extends base.html and imports rating and product-price partials. #}
+{# If you only remember one thing: route data fills this storefront page. #}
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
 {% from "partials/product_price.html" import render_offer_ribbon, render_price, render_stock_badge %}

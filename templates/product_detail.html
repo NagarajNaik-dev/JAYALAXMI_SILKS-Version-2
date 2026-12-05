@@ -1,3 +1,7 @@
+{# Public product page rendered by product_detail; it extends base.html. #}
+{# The route passes product, sizing, rating, breakdown, reviews, and review_by_user. #}
+{# Sections: product details, sizing, cart action, and customer reviews. #}
+{# If you only remember one thing: prices use the shared pricing helper. #}
 {% extends "base.html" %}
 {% from "partials/product_price.html" import render_offer_ribbon, render_stock_badge %}
 {% block content %}

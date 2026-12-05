@@ -1,3 +1,6 @@
+# Flask entry point: config, helpers, pricing, events, gifts, sign-in, and routes.
+# Templates use route context; seed commands import this app and its helpers.
+# If you only remember one thing: server-side helpers drive pricing and access.
 # Importing the essentials:
 # Flask for web framework, render_template for HTML pages,
 # request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
@@ -30,10 +33,15 @@ from collections import namedtuple, defaultdict
 # India Standard Time (UTC+05:30) fixed offset (India does not observe DST)
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 
+# Return the current timezone-aware India Standard Time value.
+# Takes no arguments and returns a datetime; time helpers and routes call it.
 def now_ist() -> datetime.datetime:
     """Return current time in India Standard Time (UTC+05:30)."""
     return datetime.datetime.now(IST)
 
+# Convert a UTC-naive or timezone-aware datetime to India Standard Time.
+# Input may be a datetime or None; returns the converted datetime or None.
+# Used by date-sensitive event, gift, and exchange checks.
 def to_ist(dt):
     """Normalize a naive (assumed UTC) or aware datetime to IST."""
     if dt is None:
@@ -42,12 +50,18 @@ def to_ist(dt):
         dt = dt.replace(tzinfo=datetime.timezone.utc)
     return dt.astimezone(IST)
 
+# Round a price to whole rupees using half-up rounding.
+# Input is a numeric value; returns an integer, or zero when the value is None.
+# Pricing helpers call it for displayed and saved amounts.
 def round_half_up(value: float) -> int:
     """Round a numerical price to the nearest whole rupee (round half up)."""
     if value is None:
         return 0
     return int(Decimal(str(value)).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
 
+# Apply a percentage discount with Decimal arithmetic, then round half up.
+# Inputs are the original price and percent; returns the whole-rupee price.
+# The shared pricing engine uses this to avoid binary-float rounding surprises.
 def apply_discount_and_round(price_value, discount_percent) -> int:
     """Apply percentage discount using exact Decimal arithmetic and round half up to whole rupees."""
     d_price = Decimal(str(price_value))
@@ -55,11 +69,17 @@ def apply_discount_and_round(price_value, discount_percent) -> int:
     discounted = d_price * (Decimal('100') - d_pct) / Decimal('100')
     return int(discounted.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
 
+# Store the final price, original price, discount percent, and event together.
+# Pricing helpers return this immutable tuple-like result for templates and routes.
 class EffectivePrice(namedtuple('EffectivePrice', ['final_price', 'original_price', 'discount_percent', 'event'])):
+    # Report whether the calculated price has a positive discount.
+    # Takes no arguments and returns a boolean; callers use it for display decisions.
     @property
     def has_discount(self):
         return self.discount_percent > 0
 
+    # Return the rounded difference between the original and final prices.
+    # Takes no arguments and returns a whole-rupee amount.
     @property
     def discount_amount(self):
         return max(0, round_half_up(self.original_price) - self.final_price)
@@ -75,6 +95,7 @@ _event_cache = {
 
 @dataclass(frozen=True)
 class CachedEvent:
+    # Frozen copy of event details and linked product IDs used by cached lookups.
     id: int
     name: str
     event_type: str
@@ -91,6 +112,8 @@ class CachedEvent:
     is_active: bool
     product_ids: frozenset
 
+    # Check whether this event covers a supplied IST date or datetime.
+    # Returns a boolean and handles yearly ranges that cross the calendar year.
     def is_active_at(self, when_ist):
         if not self.is_active or not self.starts_on or not self.ends_on:
             return False
@@ -104,6 +127,8 @@ class CachedEvent:
             return (s_m, s_d) <= (c_m, c_d) <= (e_m, e_d)
         return (c_m, c_d) >= (s_m, s_d) or (c_m, c_d) <= (e_m, e_d)
 
+    # Resolve the applicable end date for a normal or recurring event.
+    # Input is an optional IST date/datetime; returns a date or None.
     def effective_end_date(self, when_ist=None):
         if not self.ends_on:
             return None
@@ -121,6 +146,8 @@ class CachedEvent:
         except ValueError:
             return datetime.date(e_year, self.ends_on.month, 28)
 
+# Clear cached event snapshots for later requests and the active request.
+# Takes no arguments, returns nothing, and is called after event/product changes.
 def clear_event_cache():
     """Invalidate both the process-memory cache and any current-request flask.g cache."""
     with _event_cache_lock:
@@ -129,6 +156,9 @@ def clear_event_cache():
     if has_app_context() and hasattr(g, '_active_events_by_req'):
         delattr(g, '_active_events_by_req')
 
+# Load active events and product links into request and process-memory snapshots.
+# Takes no arguments; reads the database and returns an immutable tuple of snapshots.
+# The cache avoids repeating the event and link queries until it expires or is cleared.
 def _load_active_events_snapshot():
     """
     Load all active Event records and their linked product IDs once per request (flask.g)
@@ -203,6 +233,7 @@ _gift_cache = {
 
 @dataclass(frozen=True)
 class CachedGiftTierItem:
+    # Frozen gift-option data copied from a GiftTierItem database row.
     id: int
     tier_id: int
     name: str
@@ -210,12 +241,15 @@ class CachedGiftTierItem:
     choice_group: object
     stock: object
 
+    # Check whether tracked stock can cover this option's quantity.
+    # Takes no arguments and returns a boolean; None stock means untracked.
     @property
     def is_in_stock(self):
         return self.stock is None or self.stock >= self.quantity
 
 @dataclass(frozen=True)
 class CachedGiftTier:
+    # Frozen tier data and its options, used by checkout and gift displays.
     id: int
     name: str
     min_amount: int
@@ -226,6 +260,8 @@ class CachedGiftTier:
     sort_order: int
     items: tuple
 
+    # Check whether the tier is active on the supplied IST date or datetime.
+    # Returns a boolean without changing the cached tier.
     def is_valid_at(self, when_ist):
         if not self.is_active:
             return False
@@ -236,6 +272,8 @@ class CachedGiftTier:
             return False
         return True
 
+    # Check whether a discounted bill amount falls inside this tier's range.
+    # Input is the bill value; returns a boolean.
     def matches_amount(self, bill_value):
         if bill_value < self.min_amount:
             return False
@@ -243,6 +281,8 @@ class CachedGiftTier:
             return False
         return True
 
+# Clear cached gift-tier snapshots for later requests and the active request.
+# Takes no arguments, returns nothing, and is called after tier or item changes.
 def clear_gift_tier_cache():
     """Invalidate both the process-memory gift tier cache and current-request flask.g cache."""
     with _gift_cache_lock:
@@ -251,6 +291,9 @@ def clear_gift_tier_cache():
     if has_app_context() and hasattr(g, '_active_gift_tiers_by_req'):
         delattr(g, '_active_gift_tiers_by_req')
 
+# Load active tiers with their gift options into request and process caches.
+# Takes no arguments; reads the database and returns immutable tier snapshots.
+# The short-lived cache avoids repeating the tier query until expiry or invalidation.
 def _load_active_gift_tiers_snapshot():
     """
     Load all active GiftTier records and their GiftTierItems once per request (flask.g)
@@ -312,6 +355,9 @@ def _load_active_gift_tiers_snapshot():
     except Exception:
         return ()
 
+# Return active tiers that are valid on the requested date in IST.
+# Input is an optional date/datetime; returns valid tiers or an empty list on failure.
+# Cart and checkout helpers use this result to choose gift offers.
 def get_valid_gift_tiers(when=None):
     """Return all currently active and date-valid gift tiers in IST."""
     try:
@@ -324,6 +370,9 @@ def get_valid_gift_tiers(when=None):
     except Exception:
         return []
 
+# Find the single valid gift tier whose amount range contains the bill value.
+# Inputs are the discounted bill and optional date; returns a tier or None.
+# Checkout and cart summaries use the result to select an award.
 def get_matching_gift_tier(bill_value, when=None):
     """Pick the single active gift tier matching bill_value (in IST)."""
     valid_tiers = get_valid_gift_tiers(when)
@@ -332,6 +381,9 @@ def get_matching_gift_tier(bill_value, when=None):
             return tier
     return None
 
+# Describe the new gifts unlocked by moving from the current tier to the next.
+# Inputs are the current and next tier; returns customer-facing text.
+# The cart summary uses this label for its progress message.
 def _describe_tier_unlock(current_tier, next_tier):
     """Return a customer-friendly description of what unlocking next_tier grants."""
     current_keys = set()
@@ -368,6 +420,9 @@ def _describe_tier_unlock(current_tier, next_tier):
 
     return ", ".join(parts) if parts else next_tier.name
 
+# Group a gift tier's required items and choices for cart and checkout templates.
+# It returns stock-aware display data, or None when no tier is selected.
+# get_gift_cart_summary calls this after choosing the matching tier.
 def build_gift_tier_view(tier):
     """Organize a gift tier's items into fixed items and choice groups."""
     if not tier:
@@ -405,6 +460,9 @@ def build_gift_tier_view(tier):
         'choice_groups': choice_groups,
     }
 
+# Find the current and next gift tiers for a bill and return display context.
+# Inputs are the eligible bill amount and optional comparison time; no data is saved.
+# Cart and checkout routes call this to show gifts and the amount needed to unlock one.
 def get_gift_cart_summary(bill_value, when=None):
     """Build cart/checkout complimentary gift context (at most 1 DB query when cold)."""
     valid_tiers = get_valid_gift_tiers(when)
@@ -429,6 +487,9 @@ def get_gift_cart_summary(bill_value, when=None):
         'disclaimer': GIFT_DISCLAIMER,
     }
 
+# Restore tracked gift quantities for an order inside the caller's transaction.
+# The result is True when at least one gift quantity was restored.
+# WHY: Marking each order-gift row first makes repeated calls safe from double returns.
 def restore_order_gift_stock(order):
     """
     Atomically restore tracked gift stock for an order at most once (idempotent).
@@ -466,6 +527,9 @@ def restore_order_gift_stock(order):
                 restored_any = True
     return restored_any
 
+# Restore tracked product quantities from an order's saved item list.
+# The caller handles the database transaction; this returns whether restoration ran.
+# WHY: A conditional order update lets only one caller restore stock for this order.
 def restore_order_product_stock(order):
     """
     Atomically restore tracked product stock for a cancelled order at most once (idempotent).
@@ -503,6 +567,8 @@ def restore_order_product_stock(order):
         )
     return True
 
+# Convert an optional staff stock field to an integer or None for untracked stock.
+# Invalid and negative values raise ValueError for the calling form to report.
 def _parse_stock_input(raw_stock):
     """Parse optional product stock input: blank -> None (untracked), else non-negative integer."""
     if raw_stock is None:
@@ -518,6 +584,8 @@ def _parse_stock_input(raw_stock):
         raise ValueError("Stock cannot be negative (enter 0 or higher, or leave blank).")
     return val
 
+# Convert a YYYY-MM-DD form value to a date, returning None for blank or invalid input.
+# Event and gift-tier admin routes use this before saving date fields.
 def parse_date(date_str):
     """Parse YYYY-MM-DD date string to a datetime.date object."""
     if not date_str or not str(date_str).strip():
@@ -527,6 +595,9 @@ def parse_date(date_str):
     except (ValueError, TypeError):
         return None
 
+# Return cached events active at the supplied time, defaulting to current IST.
+# Storefront pricing and event displays call this; database loading is delegated
+# to the shared snapshot helper.
 def get_live_events(when=None):
     """Return all currently live CachedEvent objects in IST without per-call DB queries."""
     try:
@@ -539,6 +610,8 @@ def get_live_events(when=None):
     except Exception:
         return []
 
+# Choose one live event for the storefront banner and return it, or None.
+# The banner uses priority first and the soonest effective end date as the tie-break.
 def get_active_banner_event(when=None):
     """
     Select the single live event to display on banners.
@@ -558,6 +631,8 @@ def get_active_banner_event(when=None):
     except Exception:
         return None
 
+# Return each live event discount that applies to a product ID.
+# effective_price uses this cached lookup to choose the strongest event discount.
 def get_active_events_for_product(product_id, when=None):
     """Look up live event discounts for a product from the cached snapshot (0 DB queries when warm)."""
     try:
@@ -570,6 +645,9 @@ def get_active_events_for_product(product_id, when=None):
     except Exception:
         return []
 
+# Calculate one product's current event-adjusted price and its pricing details.
+# It reads cached live-event data and returns an EffectivePrice without saving changes.
+# WHY: Premium products are excluded here so callers share the same pricing rule.
 def effective_price(product, when=None):
     """
     Calculate effective price for a product at a given time in IST.
@@ -610,6 +688,9 @@ def effective_price(product, when=None):
         event=best_event
     )
 
+# Read saved unit-price and discount details from an order-line dictionary.
+# A product is an optional fallback for older lines without recorded price fields.
+# Exchange calculations and order displays use the returned normalized values.
 def get_order_item_snapshot(item, product=None):
     """
     Retrieve price snapshot from an order line item dictionary.
@@ -647,6 +728,9 @@ def get_order_item_snapshot(item, product=None):
         'event_name': event_name,
     }
 
+# Validate cart lines against current products and stock, then calculate server prices.
+# It returns priced items, totals, savings, notices, and whether stock changed.
+# Cart and checkout routes call it so submitted browser prices are never trusted.
 def calculate_cart_pricing(raw_cart, when=None):
     """
     Re-price cart items on the server using current catalog prices, live event
@@ -796,6 +880,8 @@ TERMS_CONSENT_COOKIE = 'terms_consent'
 TERMS_CONSENT_MAX_AGE = 180 * 24 * 60 * 60
 
 
+# Create the timed signer used to verify a browser's saved Terms acceptance.
+# It uses Flask's secret key and does not change session or database state.
 def _terms_consent_signer():
     return URLSafeTimedSerializer(
         app.config['SECRET_KEY'],
@@ -803,6 +889,8 @@ def _terms_consent_signer():
     )
 
 
+# Check whether this browser accepted the current Terms version in its session
+# or signed consent cookie; the request gate calls this on each protected visit.
 def _has_current_terms_acceptance():
     if session.get('terms_version') == TERMS_VERSION:
         return True
@@ -820,6 +908,8 @@ def _has_current_terms_acceptance():
         return False
 
 
+# Keep post-acceptance redirects on this site; unsafe or external paths go home.
+# The Terms page and Google sign-in flow use this for their next-path parameter.
 def _safe_terms_next_path(value):
     if not isinstance(value, str) or not value.startswith('/') or value.startswith('//') or '\\' in value:
         return url_for('home')
@@ -829,6 +919,8 @@ def _safe_terms_next_path(value):
     return value
 
 
+# Require current Terms acceptance before protected requests reach their route.
+# This applies to every method, with static files, health checks, and media exempt.
 @app.before_request
 def enforce_terms_acceptance():
     if not app.config.get('TERMS_GATE_ENABLED', True):
@@ -861,6 +953,8 @@ def enforce_terms_acceptance():
     next_path = request.full_path[:-1] if request.full_path.endswith('?') else request.full_path
     return redirect(url_for('terms_accept', next=next_path))
 
+# Handle requests larger than Flask's configured upload limit with a clear response.
+# Browser form posts are redirected back with a warning outside testing mode.
 @app.errorhandler(413)
 def request_entity_too_large(error):
     flash("Uploaded file is too large. Maximum allowed size is 5 MB.", "warning")
@@ -881,9 +975,13 @@ RETURN_STATUS_TRANSITIONS = {
 }
 LEGACY_RETURN_STATUS_MAP = {'Refunded': 'Completed', 'Exchanged': 'Completed'}
 
+# Map an older exchange status to the current status name without saving a change.
+# Return-request displays and transition checks use this compatibility helper.
 def normalize_return_status(status):
     return LEGACY_RETURN_STATUS_MAP.get(status, status)
 
+# Update legacy return rows once and commit only when at least one row changed.
+# Startup calls this migration helper to keep old status values readable.
 def map_legacy_return_statuses():
     """Map legacy 'Refunded' / 'Exchanged' ReturnRequest rows to 'Completed'."""
     updated = ReturnRequest.query.filter(
@@ -919,6 +1017,8 @@ app.config['PERMANENT_SESSION_LIFETIME'] = datetime.timedelta(days=7)
 
 csrf = CSRFProtect(app)
 
+# Return a safe error response when a request fails CSRF token validation.
+# JSON callers get JSON; browser forms get a warning and a redirect.
 @app.errorhandler(CSRFError)
 def handle_csrf_error(e):
     is_json_req = (
@@ -932,6 +1032,8 @@ def handle_csrf_error(e):
     flash("Your form session expired or the security token was invalid. Please try again.", "warning")
     return redirect(request.referrer or url_for('home'))
 
+# Add baseline browser security headers to each response without replacing
+# headers already set by another part of the application.
 @app.after_request
 def add_security_headers(response):
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
@@ -949,6 +1051,8 @@ def add_security_headers(response):
 # Set USE_SUPABASE=false (or omit) to use local SQLite.
 use_supabase = os.environ.get('USE_SUPABASE', 'false').strip().lower() == 'true'
 
+# Normalize legacy PostgreSQL URL schemes and select the psycopg2 driver.
+# Database configuration calls this before handing a URL to SQLAlchemy.
 def normalize_db_url(url: str) -> str:
     """Normalize PostgreSQL connection strings for SQLAlchemy compatibility.
     
@@ -1004,6 +1108,8 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db.init_app(app)
 migrate = Migrate(app, db)
 
+# Mark event or gift caches for refresh when related rows change in a transaction.
+# The SQLAlchemy session event runs before each commit and stores flags on that session.
 @sa_event.listens_for(db.session.__class__, 'before_commit')
 def _track_event_cache_invalidation(sess):
     tracked_events = (Event, EventProduct, Product)
@@ -1014,6 +1120,8 @@ def _track_event_cache_invalidation(sess):
         if isinstance(obj, tracked_gifts):
             sess.info['_clear_gift_cache'] = True
 
+# Clear only the affected in-memory snapshots after the database commit succeeds.
+# The preceding before-commit listener sets these session flags.
 @sa_event.listens_for(db.session.__class__, 'after_commit')
 def _invalidate_event_cache_on_commit(sess):
     if sess.info.pop('_clear_event_cache', False):
@@ -1021,6 +1129,8 @@ def _invalidate_event_cache_on_commit(sess):
     if sess.info.pop('_clear_gift_cache', False):
         clear_gift_tier_cache()
 
+# Discard pending cache-refresh flags when a transaction rolls back.
+# This listener prevents failed changes from triggering a later cache clear.
 @sa_event.listens_for(db.session.__class__, 'after_rollback')
 def _reset_event_cache_flag_on_rollback(sess):
     sess.info.pop('_clear_event_cache', None)
@@ -1038,11 +1148,16 @@ oauth.register(
     }
 )
 
+# Fetch one product by its database ID; callers handle a missing result.
+# Product and staff routes use this small query helper.
 def get_product_by_id(pid):
     return Product.query.get(pid)
 
+# Restrict a route to sessions whose stored role is admin.
+# It returns a wrapper that renders the access-denied page for other roles.
 # Decorator to restrict routes to admin only
 def admin_required(f):
+    # Check the session role before calling the wrapped administrator route.
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if session.get('user_role') != 'admin':
@@ -1050,8 +1165,11 @@ def admin_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+# Restrict a route to admin or staff sessions; other roles get the denied page.
+# The returned wrapper checks the session each time the decorated route is called.
 # Decorator to restrict routes to admin or staff
 def staff_required(f):
+    # Check for either allowed staff role before calling the wrapped route.
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if session.get('user_role') not in ['admin', 'staff']:
@@ -1061,6 +1179,7 @@ def staff_required(f):
 
 # Context processor: inject cart count into all templates.
 # This way, the navbar can always show how many items are in the cart.
+# Return the total quantities from the current browser session's cart.
 @app.context_processor
 def inject_cart_count():
     cart = session.get('cart', [])
@@ -1075,6 +1194,8 @@ NAV_CATEGORIES = [
     {"label": "Offline Store", "endpoint": "offline_store", "icon": "bi-shop"},
 ]
 
+# Make shared store settings and current cached event data available to templates.
+# Flask calls this while building each template context.
 @app.context_processor
 def inject_store_constants():
     return {
@@ -1089,10 +1210,14 @@ def inject_store_constants():
         "nav_categories": NAV_CATEGORIES
     }
 
+# Expose the shared pricing helper as a Jinja filter for product displays.
+# Templates pass a product and receive its EffectivePrice result.
 @app.template_filter('effective_price')
 def effective_price_filter(product):
     return effective_price(product)
 
+# Format a percentage without unnecessary trailing zeroes for templates.
+# Invalid values are returned as text instead of raising during page rendering.
 @app.template_filter('format_percent')
 def format_percent_filter(value):
     if value is None or value == '':
@@ -1109,6 +1234,8 @@ PRODUCT_PLACEHOLDER_STATIC = 'images/product-placeholder.svg'
 ALLOWED_PRODUCT_IMAGE_EXTS = {'jpg', 'jpeg', 'png', 'webp'}
 MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
 
+# Classify a stored image reference as a remote URL or safe local relative path.
+# Invalid, empty, and traversal-like values return None for the image fallback.
 def normalize_product_image_ref(img_value):
     """Normalize a stored Product.img value into ('url', url) or ('local', rel_path) or None."""
     if img_value is None:
@@ -1127,6 +1254,8 @@ def normalize_product_image_ref(img_value):
         return None
     return ('local', normalized)
 
+# Resolve a local product image to an existing non-empty file under static/images.
+# Returns both its disk path and relative name, or (None, None) when unavailable.
 def resolve_product_image_disk_path(img_value):
     """Return (disk_path, resolved_rel_path) if the local image file exists and is non-empty, else (None, None)."""
     ref = normalize_product_image_ref(img_value)
@@ -1150,6 +1279,8 @@ def resolve_product_image_disk_path(img_value):
             pass
     return None, None
 
+# Check whether bytes begin with a supported PNG, JPEG, or WebP file signature.
+# Upload validation uses this before asking Pillow to decode the image.
 def has_valid_image_magic_bytes(raw_data: bytes) -> bool:
     """Verify real image magic bytes for PNG, JPEG, or WebP."""
     if not raw_data:
@@ -1162,6 +1293,9 @@ def has_valid_image_magic_bytes(raw_data: bytes) -> bool:
         return True
     return False
 
+# Validate an uploaded image, correct its orientation, resize it, and encode it.
+# It consumes the upload stream and returns image bytes plus their MIME type.
+# Image-saving and exchange-photo routes call it; invalid uploads raise ValueError.
 def process_uploaded_image(upload, max_dim=1000, output_format='WEBP', quality=85, require_ext=False):
     """
     Shared Pillow image validation and normalization helper.
@@ -1205,6 +1339,8 @@ def process_uploaded_image(upload, max_dim=1000, output_format='WEBP', quality=8
         raise ValueError("One of the selected files is not a valid image.")
     return normalized, mime
 
+# Process an admin-uploaded product image and add its bytes to the current session.
+# It flushes to obtain an ID, then returns the row and its /media URL.
 def save_product_image_to_db(upload):
     """Process an uploaded product image and persist it as a ProductImage row."""
     data, content_type = process_uploaded_image(
@@ -1219,6 +1355,8 @@ def save_product_image_to_db(upload):
     db.session.flush()
     return img_row, f"/media/product/{img_row.id}"
 
+# Point a product at a newly stored image and try to clean up its former image.
+# Database changes remain in the caller's transaction; the new row and URL are returned.
 def replace_product_image(product, upload):
     """Create a new ProductImage row, point product.img to it, and delete the old one best-effort."""
     old_img = product.img
@@ -1228,6 +1366,8 @@ def replace_product_image(product, upload):
     _cleanup_unreferenced_product_image(old_img)
     return img_row, new_url
 
+# Resolve a stored image reference for templates, using the placeholder if unavailable.
+# Both Jinja filter names call this helper with a URL, media path, or legacy file name.
 @app.template_filter('product_img_url')
 @app.template_filter('product_image_url')
 def product_img_url(img_value):
@@ -1246,6 +1386,8 @@ def product_img_url(img_value):
 
 product_image_url = product_img_url
 
+# Share image helpers and pending staff deletion-request markers with templates.
+# Staff and admin pages trigger a database lookup; customer pages get empty marker sets.
 @app.context_processor
 def inject_image_helpers():
     pending_products = set()
@@ -1269,6 +1411,8 @@ def inject_image_helpers():
     }
 
 # Jinja template filters for clean, professional currency formatting
+# Render a value as rupees with grouping and no unnecessary decimal zeroes.
+# Templates use this filter for amounts that include the currency symbol.
 @app.template_filter('currency')
 def currency_filter(value):
     if value is None or value == '':
@@ -1282,6 +1426,8 @@ def currency_filter(value):
     except (ValueError, TypeError):
         return f"₹{value}"
 
+# Format a price with grouping and optional decimals but without a currency symbol.
+# Templates use it when the surrounding label already supplies the currency.
 @app.template_filter('format_price')
 def format_price_filter(value):
     if value is None or value == '':
@@ -1296,6 +1442,8 @@ def format_price_filter(value):
         return str(value)
 
 
+# Provide Terms version and acceptance state to every rendered template.
+# The state is checked per request and is not written by this context processor.
 @app.context_processor
 def inject_terms_context():
     terms_gate_enabled = app.config.get('TERMS_GATE_ENABLED', True)
@@ -1310,6 +1458,8 @@ def inject_terms_context():
 
 # Synchronize session state with the database on every request
 # This ensures role changes (promotions/demotions) take effect immediately
+# Refresh the signed-in user's name and role, or clear a stale session.
+# This runs before routes except the health check and makes role changes effective.
 @app.before_request
 def sync_user_session():
     if request.endpoint == 'healthz':
@@ -1325,11 +1475,16 @@ def sync_user_session():
             session.clear()
 
 
+# Show the current Terms text to any visitor; the route renders terms.html.
+# GET /terms is public so the acceptance gate can send first-time visitors here.
 @app.route('/terms')
 def terms():
     return render_template('terms.html')
 
 
+# Display the acceptance form or record the visitor's choice and signed consent.
+# GET and POST /terms/accept are public so the Terms gate can complete.
+# A successful POST updates the session and consent cookie; a decline clears both.
 @app.route('/terms/accept', methods=['GET', 'POST'])
 def terms_accept():
     next_path = request.values.get('next', '/')
@@ -1373,6 +1528,8 @@ def terms_accept():
     )
 
 
+# Return a small public health-check response without querying the database.
+# GET /healthz is used by deployment health checks and bypasses the Terms gate.
 @app.route('/healthz')
 def healthz():
     return 'ok'
@@ -1381,6 +1538,8 @@ def healthz():
 
 # Routes (pages)
 
+# Select a varied set of active products across the store's main categories.
+# The home route passes a maximum count and receives Product rows for its page.
 def get_featured_products(limit=6):
     """
     Select a balanced mix of products across all departments:
@@ -1419,6 +1578,8 @@ def get_featured_products(limit=6):
 
     return featured
 
+# Choose active products with live offers first, then newest products.
+# Product detail and cart pages can exclude IDs already shown and set a result limit.
 def get_recommended_products(exclude_ids=None, limit=8):
     """
     Recommend up to `limit` catalog products using a single lightweight query:
@@ -1446,6 +1607,8 @@ def get_recommended_products(exclude_ids=None, limit=8):
 
     return query.limit(limit).all()
 
+# Aggregate visible review averages and counts for the requested product IDs.
+# Listing routes pass their displayed IDs and receive a map keyed by product ID.
 def product_rating_map(product_ids):
     if not product_ids:
         return {}
@@ -1464,6 +1627,8 @@ def product_rating_map(product_ids):
         for product_id, average, count in rows
     }
 
+# Check whether an order is delivered and still within the exchange time window.
+# Exchange routes use this result before accepting a customer's request.
 def return_eligibility(order):
     if order.status != 'Delivered':
         return False
@@ -1473,6 +1638,8 @@ def return_eligibility(order):
     delivered_ist = to_ist(delivered_at)
     return now_ist() <= delivered_ist + datetime.timedelta(days=RETURN_WINDOW_DAYS)
 
+# Find the newest non-rejected exchange request for an order or one order line.
+# Exchange eligibility checks use it to prevent overlapping active requests.
 def active_return_request(order_id, line_index=None):
     active_list = ReturnRequest.query.filter(
         ReturnRequest.order_id == order_id,
@@ -1485,6 +1652,9 @@ def active_return_request(order_id, line_index=None):
             return rr
     return None
 
+# Return order-line positions that can start a new exchange request.
+# It excludes lines with an active request and returns an empty list if the order
+# is not eligible or has an older order-wide request.
 def eligible_exchange_line_indices(order):
     """Return 0-based indices of order.items eligible for a new exchange request."""
     if not order or not return_eligibility(order):
@@ -1501,6 +1671,9 @@ def eligible_exchange_line_indices(order):
     blocked = {rr.order_line_index for rr in active_list if rr.order_line_index is not None}
     return [idx for idx in range(len(items)) if idx not in blocked]
 
+# Compare the saved original line price with today's replacement product price.
+# Return both amounts, any extra due, and same-product or cheaper-item flags.
+# Exchange quote and request handlers use this; it does not save database changes.
 def calculate_exchange_amounts(order, line_index, quantity, replacement_product):
     """
     Single server-side price & difference calculation for a product exchange.
@@ -1547,6 +1720,9 @@ def calculate_exchange_amounts(order, line_index, quantity, replacement_product)
         'replacement_unit_price': int(eff.final_price),
     }
 
+# Check order ownership, timing, line, quantity, and replacement stock on the server.
+# It returns an HTTP-style error and message, or the selected line and product.
+# Exchange request routes call it before changing stock or creating a request.
 def validate_exchange_eligibility(order, user_id, line_index, quantity, replacement_product_id):
     """
     Validate all server-side eligibility rules for an exchange request.
@@ -1583,15 +1759,21 @@ def validate_exchange_eligibility(order, user_id, line_index, quantity, replacem
 
     return None, None, line, replacement
 
+# Normalize one customer exchange photo to JPEG using the shared image validator.
+# Exchange request upload handling calls this and receives bytes plus MIME type.
 def process_return_photo(upload):
     return process_uploaded_image(upload, max_dim=1200, output_format='JPEG', quality=85, require_ext=False)
 
+# Allow staff/admin or the request's owning customer to view its exchange photos.
+# Photo-serving routes use the current session to make this access decision.
 def return_photo_access_allowed(return_request):
     return (
         session.get('user_role') in ('staff', 'admin')
         or return_request.user_id == session.get('user_id')
     )
 
+# Check whether the user has an order line for the product being reviewed.
+# Review submission uses this order-history lookup to verify purchase eligibility.
 def review_is_verified(user_id, product_id):
     orders = Order.query.filter_by(user_id=user_id).all()
     return any(
@@ -1599,10 +1781,14 @@ def review_is_verified(user_id, product_id):
         for order in orders
     )
 
+# Serve the site's favicon to any visitor.
+# GET /favicon.ico is public and reads the file from Flask's static directory.
 @app.route('/favicon.ico')
 def favicon():
     return app.send_static_file('favicon.ico')
 
+# Serve a database-stored product image with an ETag for browser caching.
+# GET /media/product/<image_id> is public; the Terms gate exempts /media paths.
 @app.route('/media/product/<int:image_id>')
 def serve_product_image(image_id):
     """Serve permanently persisted product images from the database."""
@@ -1620,12 +1806,16 @@ def serve_product_image(image_id):
     return resp
 
 # Home page
+# Render the public storefront homepage with featured products and review ratings.
+# GET / is public; the route supplies the template's product and rating data.
 @app.route('/')
 def home():
     featured_products = get_featured_products(limit=6)
     ratings = product_rating_map([product.id for product in featured_products])
     return render_template("home.html", featured_products=featured_products, ratings=ratings)
 
+# List active event-offer products and the event selected for the banner.
+# GET /offers is public and renders eligible products with their visible ratings.
 @app.route('/offers')
 def offers():
     """Festive offers page listing eligible products across currently active live events."""
@@ -1652,12 +1842,17 @@ def offers():
 
 # --- GOOGLE OAUTH AUTHENTICATION ROUTES ---
 
+# Start Google OAuth sign-in by redirecting the browser to Google's consent page.
+# GET /auth/google is a public sign-in entry point after Terms acceptance.
 @app.route('/auth/google')
 def auth_google():
     """Redirect user to Google OAuth consent screen."""
     redirect_uri = url_for('auth_google_callback', _external=True)
     return oauth.google.authorize_redirect(redirect_uri)
 
+# Complete Google OAuth sign-in, link or create a local user, and set session data.
+# GET /auth/google/callback is a public provider callback; Terms gating may redirect
+# an unaccepted visitor back through the acceptance page before sign-in completes.
 @app.route('/auth/google/callback')
 def auth_google_callback():
     """Handle the callback from Google OAuth."""
@@ -1713,6 +1908,8 @@ def auth_google_callback():
     flash(f"Welcome, {user.name}!", "success")
     return redirect(url_for('home'))
 
+# Show the shared Google sign-in page for both account entry paths.
+# GET /login and GET /register are public; signed-in users go back to the home page.
 # Single login / register entry point pointing to Google OAuth
 @app.route('/login')
 @app.route('/register')
@@ -1721,6 +1918,8 @@ def login():
         return redirect(url_for('home'))
     return render_template("login.html")
 
+# End the current browser session while preserving its Terms acceptance version.
+# POST /logout can be submitted by any session and redirects to the home page.
 # Logout: clears session and returns to home.
 @app.route('/logout', methods=['POST'])
 def logout():
@@ -1731,6 +1930,8 @@ def logout():
     flash("Logged out successfully.", "info")
     return redirect(url_for('home'))
 
+# List active products for the category in the URL.
+# GET /category/<category> is public and redirects home when the category is empty.
 # Category view: show products in a given category.
 @app.route('/category/<string:category>')
 def category_view(category):
@@ -1749,6 +1950,8 @@ def category_view(category):
     ratings = product_rating_map([product.id for product in products])
     return render_template("products.html", category=category, products=products, ratings=ratings)
 
+# Show one active product with visible reviews and rating details.
+# GET /product/<pid> is public; staff and admins can also inspect inactive products.
 @app.route('/product/<int:pid>')
 def product_detail(pid):
     product = get_product_by_id(pid)
@@ -1784,6 +1987,8 @@ def product_detail(pid):
         review_by_user=review_by_user
     )
 
+# Save or update the signed-in customer's rating and comment for an active product.
+# POST /product/<pid>/review requires sign-in; the route redirects back to the product.
 @app.route('/product/<int:pid>/review', methods=['POST'])
 def submit_product_review(pid):
     if 'user_id' not in session:
@@ -1818,6 +2023,8 @@ def submit_product_review(pid):
     return redirect(url_for('product_detail', pid=product.id))
 
 # Add product to cart by ID.
+# POST /add_to_cart/<pid> requires sign-in and a valid product/size selection.
+# It reprices the session cart and flashes any stock or offer notices.
 @app.route('/add_to_cart/<int:pid>', methods=['POST'])
 def add_to_cart(pid):
     # Require login
@@ -1887,6 +2094,7 @@ def add_to_cart(pid):
     return redirect(url_for('view_cart'))
 
 # Cart page: shows items, subtotal, discount, and final total.
+# GET /cart requires sign-in and renders the repriced cart and any gift information.
 @app.route('/cart')
 def view_cart():
     # Require login before showing cart
@@ -1922,6 +2130,8 @@ def view_cart():
         ratings=ratings
     )
 # Update quantity of a cart item.
+# POST /update_qty/<pid> updates a matching item in the current browser cart.
+# The route does not require a signed-in user and redirects to the cart page.
 @app.route('/update_qty/<int:pid>', methods=['POST'])
 def update_qty(pid):
     try:
@@ -1945,6 +2155,9 @@ def update_qty(pid):
     return redirect(url_for('view_cart'))
 
 # Checkout: process order
+# GET /checkout displays a validated cart; POST /checkout creates the order.
+# Both methods require sign-in and valid shipping details for a successful purchase.
+# The POST may update product and gift stock and stores the order in the database.
 @app.route('/checkout', methods=['GET', 'POST'])
 def checkout():
     if 'user_id' not in session:
@@ -2172,6 +2385,8 @@ def checkout():
     )
 
 # Order success confirmation page (shows once per order)
+# GET /order-success requires sign-in and consumes the one-time order ID in session.
+# It renders the confirmation only for the current customer, then returns to orders.
 @app.route('/order-success')
 def order_success():
     if 'user_id' not in session:
@@ -2189,15 +2404,21 @@ def order_success():
         
     return render_template("order_success.html", order=order)
 
+# Show the public physical-store information page.
+# GET /offline-store is available to any visitor.
 # Offline store info page.
 @app.route('/offline-store')
 def offline_store():
     return render_template("offline_store.html")
 
+# Show the public exchange and return policy page.
+# GET /return-policy is available to any visitor.
 @app.route('/return-policy')
 def return_policy():
     return render_template("return_policy.html")
 
+# Display the feedback form or save a signed-in user's submitted feedback.
+# GET and POST /feedback require sign-in; a successful POST creates a Feedback row.
 @app.route('/feedback', methods=['GET', 'POST'])
 def feedback():
     # Check if user is logged in
@@ -2226,6 +2447,8 @@ def feedback():
     # GET request → show feedback form
     return render_template("feedback.html")
 
+# List active menswear brands for public browsing.
+# GET /menswear queries brand names and renders the department page.
 # Menswear landing page: shows list of brands.
 @app.route('/menswear')
 def menswear():
@@ -2238,6 +2461,8 @@ def menswear():
     ]
     return render_template("menswear.html", brands=brands)
 
+# Show active products for one menswear brand to public visitors.
+# GET /menswear/<brand> supplies products and ratings or redirects to the brand list.
 @app.route('/menswear/<string:brand>')
 def menswear_brand(brand):
     # Show products for a specific menswear brand
@@ -2258,6 +2483,8 @@ def menswear_brand(brand):
         flash("Brand not found", "warning")
         return redirect(url_for('menswear'))
 
+# List active womenswear brands for public browsing.
+# GET /womenswear queries brand names and renders the department page.
 @app.route('/womenswear')
 def womenswear():
     brands = [
@@ -2269,6 +2496,8 @@ def womenswear():
     ]
     return render_template("womenswear.html", brands=brands)
 
+# Show active products and ratings for one public womenswear brand page.
+# GET /womenswear/<brand> redirects to the department page when no products match.
 @app.route('/womenswear/<string:brand>')
 def womenswear_brand(brand):
     # Show products for a specific womenswear brand
@@ -2289,6 +2518,8 @@ def womenswear_brand(brand):
         flash("Brand not found", "warning")
         return redirect(url_for('womenswear'))
 
+# List active kidswear brands, including the legacy Children Wear category.
+# GET /kidswear is public and renders the department page.
 @app.route('/kidswear')
 def kidswear():
     brands = [
@@ -2300,6 +2531,8 @@ def kidswear():
     ]
     return render_template("kidswear.html", brands=brands)
 
+# Show active products and ratings for one public kidswear brand page.
+# GET /kidswear/<brand> redirects to the department page when no products match.
 @app.route('/kidswear/<string:brand>')
 def kidswear_brand(brand):
     # Show products for a specific kidswear brand
@@ -2320,6 +2553,8 @@ def kidswear_brand(brand):
         flash("Brand not found", "warning")
         return redirect(url_for('kidswear'))
 
+# List active watch brands for public browsing.
+# GET /watches queries brand names and renders the department page.
 @app.route('/watches')
 def watches():
     brands = [
@@ -2331,6 +2566,8 @@ def watches():
     ]
     return render_template("watches.html", brands=brands)
 
+# Show active products and ratings for one public watch brand page.
+# GET /watches/<brand> redirects to the department page when no products match.
 @app.route('/watches/<string:brand>')
 def watches_brand(brand):
     # Show products for a specific watches brand
@@ -2351,6 +2588,8 @@ def watches_brand(brand):
         flash("Brand not found", "warning")
         return redirect(url_for('watches'))
 
+# Share the current user, review helper, exchange eligibility, and request count
+# with templates; Flask runs this while rendering each page.
 @app.context_processor
 def inject_user():
     return dict(
@@ -2361,6 +2600,8 @@ def inject_user():
         requested_returns_count=ReturnRequest.query.filter_by(status='Requested').count()
     )
 
+# Show the signed-in customer's orders, exchange requests, and eligible products.
+# GET /my-orders requires sign-in and supplies the history template with display data.
 @app.route('/my-orders')
 def my_orders():
     if 'user_id' not in session:
@@ -2425,6 +2666,8 @@ def my_orders():
         normalize_return_status=normalize_return_status,
     )
 
+# Return a server-calculated exchange price quote as JSON.
+# GET /exchange/quote requires sign-in and verifies that the order belongs to them.
 @app.route('/exchange/quote')
 def exchange_quote():
     if 'user_id' not in session:
@@ -2464,6 +2707,9 @@ def exchange_quote():
         "replacement_stock": replacement.stock,
     })
 
+# Submit an exchange request, optional photos, and the customer's replacement choice.
+# POST /orders/<order_id>/return requires the signed-in owner of the order.
+# It validates prices and stock on the server before saving the request and photos.
 @app.route('/orders/<int:order_id>/return', methods=['POST'])
 def create_return_request(order_id):
     if 'user_id' not in session:
@@ -2583,6 +2829,8 @@ def create_return_request(order_id):
     flash("Your exchange request has been submitted.", "success")
     return redirect(url_for('my_orders'))
 
+# Serve one stored exchange photo to its customer or to staff/admin.
+# GET /returns/<return_id>/photos/<photo_id> hides missing or unauthorized photos.
 @app.route('/returns/<int:return_id>/photos/<int:photo_id>')
 def serve_return_photo(return_id, photo_id):
     if 'user_id' not in session:
@@ -2601,6 +2849,8 @@ def serve_return_photo(return_id, photo_id):
         download_name=f"return-{return_id}-photo-{photo.id}.jpg"
     )
 
+# Cancel an order owned by the signed-in customer while it is Pending or Processing.
+# POST /orders/<order_id>/cancel restores tracked product and gift stock once.
 @app.route('/orders/<int:order_id>/cancel', methods=['POST'])
 def cancel_order(order_id):
     if 'user_id' not in session:
@@ -2625,6 +2875,8 @@ def cancel_order(order_id):
 
 # --- ADMIN DASHBOARD & ORDER MANAGEMENT ---
 
+# Show orders, account counts, pending approvals, and feedback to an admin.
+# GET /admin/dashboard is restricted by the admin_required decorator.
 @app.route('/admin/dashboard')
 @admin_required
 def admin_dashboard():
@@ -2647,6 +2899,8 @@ def admin_dashboard():
         unread_feedback_count=unread_feedback_count
     )
 
+# Change an order's status and record the transition in its status history.
+# POST /admin/order/<order_id>/status is admin-only and restores stock on cancellation.
 @app.route('/admin/order/<int:order_id>/status', methods=['POST'])
 @admin_required
 def update_order_status(order_id):
@@ -2678,12 +2932,16 @@ def update_order_status(order_id):
 
 # --- ADMIN USER MANAGEMENT ---
 
+# List all accounts for an administrator to review.
+# GET /admin/users is admin-only and renders the user-management page.
 @app.route('/admin/users')
 @admin_required
 def admin_users():
     users = User.query.order_by(User.id.asc()).all()
     return render_template('admin_users.html', users=users)
 
+# Promote a non-admin account to staff and save the updated role.
+# POST /admin/users/<user_id>/make-staff is restricted to admins.
 @app.route('/admin/users/<int:user_id>/make-staff', methods=['POST'])
 @admin_required
 def admin_make_staff(user_id):
@@ -2697,6 +2955,8 @@ def admin_make_staff(user_id):
     flash(f"User '{user.name}' ({user.email}) has been promoted to Staff.", "success")
     return redirect(url_for('admin_users'))
 
+# Change a staff account back to customer; admin accounts are left unchanged.
+# POST /admin/users/<user_id>/remove-staff is restricted to admins.
 @app.route('/admin/users/<int:user_id>/remove-staff', methods=['POST'])
 @admin_required
 def admin_remove_staff(user_id):
@@ -2710,6 +2970,8 @@ def admin_remove_staff(user_id):
     flash(f"Staff privileges removed for '{user.name}' ({user.email}).", "info")
     return redirect(url_for('admin_users'))
 
+# Keep the older staff-management URL working by redirecting to user management.
+# GET /admin/staff is admin-only.
 @app.route('/admin/staff')
 @admin_required
 def admin_staff():
@@ -2718,6 +2980,8 @@ def admin_staff():
 
 # --- ADMIN FESTIVE EVENTS & PROMOTIONS MANAGEMENT ---
 
+# Show all event records; staff can view them and admins can also manage them.
+# GET /admin/events requires staff or admin access.
 @app.route('/admin/events')
 @staff_required
 def admin_events():
@@ -2725,6 +2989,8 @@ def admin_events():
     events = Event.query.order_by(Event.priority.desc(), Event.id.desc()).all()
     return render_template('admin_events.html', events=events)
 
+# Display the new-event form or validate and save a new event.
+# GET and POST /admin/events/new are admin-only; POST updates the database.
 @app.route('/admin/events/new', methods=['GET', 'POST'])
 @admin_required
 def admin_event_new():
@@ -2792,6 +3058,8 @@ def admin_event_new():
 
     return render_template('admin_event_form.html', event=None)
 
+# Display an event for editing or validate and save submitted event fields.
+# GET and POST /admin/events/<event_id>/edit are admin-only.
 @app.route('/admin/events/<int:event_id>/edit', methods=['GET', 'POST'])
 @admin_required
 def admin_event_edit(event_id):
@@ -2857,6 +3125,8 @@ def admin_event_edit(event_id):
 
     return render_template('admin_event_form.html', event=event)
 
+# Activate or deactivate an event after checking required dates.
+# POST /admin/events/<event_id>/toggle is admin-only and commits the change.
 @app.route('/admin/events/<int:event_id>/toggle', methods=['POST'])
 @admin_required
 def admin_event_toggle(event_id):
@@ -2877,12 +3147,15 @@ def admin_event_toggle(event_id):
     db.session.commit()
     return redirect(url_for('admin_events'))
 
+# Copy an event into an inactive draft with its dates advanced by one year.
+# POST /admin/events/<event_id>/duplicate is admin-only and copies eligible links.
 @app.route('/admin/events/<int:event_id>/duplicate', methods=['POST'])
 @admin_required
 def admin_event_duplicate(event_id):
     """Duplicate an event for the next year (inactive draft with dates moved forward by 1 year)."""
     event = Event.query.get_or_404(event_id)
     
+    # Advance a date by one year, using February 28 when leap day is unavailable.
     def advance_year(d):
         if not d:
             return None
@@ -2923,6 +3196,8 @@ def admin_event_duplicate(event_id):
     flash(f"Duplicated '{event.name}' as inactive draft '{duplicated.name}'.", "success")
     return redirect(url_for('admin_events'))
 
+# Delete an event only when its ID is not recorded on saved order lines.
+# POST /admin/events/<event_id>/delete is admin-only and commits on success.
 @app.route('/admin/events/<int:event_id>/delete', methods=['POST'])
 @admin_required
 def admin_event_delete(event_id):
@@ -2946,6 +3221,8 @@ def admin_event_delete(event_id):
     flash(f"Event '{name}' was deleted.", "success")
     return redirect(url_for('admin_events'))
 
+# Browse products linked to an event and filter the available product list.
+# GET /admin/events/<event_id>/products is available to staff and admins.
 @app.route('/admin/events/<int:event_id>/products')
 @staff_required
 def admin_event_products(event_id):
@@ -2988,6 +3265,8 @@ def admin_event_products(event_id):
         selected_category=selected_category
     )
 
+# Link one active, non-premium product to an event if it is not already linked.
+# POST /admin/events/<event_id>/products/add is admin-only.
 @app.route('/admin/events/<int:event_id>/products/add', methods=['POST'])
 @admin_required
 def admin_event_product_add(event_id):
@@ -3012,6 +3291,8 @@ def admin_event_product_add(event_id):
 
     return redirect(request.referrer or url_for('admin_event_products', event_id=event.id))
 
+# Link all active non-premium products in a selected category to an event.
+# POST /admin/events/<event_id>/products/add-category is admin-only.
 @app.route('/admin/events/<int:event_id>/products/add-category', methods=['POST'])
 @admin_required
 def admin_event_product_add_category(event_id):
@@ -3042,6 +3323,8 @@ def admin_event_product_add_category(event_id):
     flash(f"Added {added_count} non-premium products from '{category}' to '{event.name}'.", "success")
     return redirect(url_for('admin_event_products', event_id=event.id, category=category))
 
+# Remove one product-event link if it exists.
+# POST /admin/events/<event_id>/products/<product_id>/remove is admin-only.
 @app.route('/admin/events/<int:event_id>/products/<int:product_id>/remove', methods=['POST'])
 @admin_required
 def admin_event_product_remove(event_id, product_id):
@@ -3054,6 +3337,8 @@ def admin_event_product_remove(event_id, product_id):
         flash("Product removed from event.", "info")
     return redirect(request.referrer or url_for('admin_event_products', event_id=event.id))
 
+# Toggle a product's premium flag and remove its event links when it becomes premium.
+# POST /admin/products/<product_id>/toggle-premium is admin-only.
 @app.route('/admin/products/<int:product_id>/toggle-premium', methods=['POST'])
 @admin_required
 def admin_product_toggle_premium(product_id):
@@ -3076,11 +3361,16 @@ def admin_product_toggle_premium(product_id):
 
 # --- ADMIN COMPLIMENTARY GIFT TIERS MANAGEMENT ---
 
+# Check whether two inclusive gift-spend ranges overlap; None means no upper limit.
+# Gift-tier validation uses this before allowing another active tier.
 def _gift_ranges_overlap(min_a, max_a, min_b, max_b):
     upper_a = max_a if max_a is not None else float('inf')
     upper_b = max_b if max_b is not None else float('inf')
     return min_a <= upper_b and min_b <= upper_a
 
+# Validate gift-tier form values and reject overlaps with other active tiers.
+# It returns a model-field dictionary or an error message for the calling admin form.
+# The optional tier ID is excluded while an existing tier is being edited.
 def _validate_gift_tier_fields(name, min_raw, max_raw, valid_from_str, valid_to_str, sort_order_raw, is_active, exclude_tier_id=None):
     if not name:
         return None, "Tier name is required."
@@ -3134,6 +3424,8 @@ def _validate_gift_tier_fields(name, min_raw, max_raw, valid_from_str, valid_to_
         'is_active': is_active,
     }, None
 
+# List gift tiers and their items; staff can view while admins can make changes.
+# GET /admin/gifts requires staff or admin access.
 @app.route('/admin/gifts')
 @staff_required
 def admin_gifts():
@@ -3146,6 +3438,8 @@ def admin_gifts():
     )
     return render_template('admin_gifts.html', tiers=tiers)
 
+# Validate and create a gift-spend tier, then refresh the tier cache.
+# POST /admin/gifts/tiers/new is admin-only and reads tier fields from the form.
 @app.route('/admin/gifts/tiers/new', methods=['POST'])
 @admin_required
 def admin_gift_tier_new():
@@ -3171,6 +3465,8 @@ def admin_gift_tier_new():
     flash(f"Gift tier '{tier.name}' created.", "success")
     return redirect(url_for('admin_gifts'))
 
+# Display a gift tier or validate and save its edited fields.
+# GET and POST /admin/gifts/tiers/<tier_id>/edit are admin-only.
 @app.route('/admin/gifts/tiers/<int:tier_id>/edit', methods=['GET', 'POST'])
 @admin_required
 def admin_gift_tier_edit(tier_id):
@@ -3201,6 +3497,8 @@ def admin_gift_tier_edit(tier_id):
 
     return render_template('admin_gift_tier_form.html', tier=tier)
 
+# Activate or deactivate a gift tier after checking date and amount-range rules.
+# POST /admin/gifts/tiers/<tier_id>/toggle is admin-only and refreshes the cache.
 @app.route('/admin/gifts/tiers/<int:tier_id>/toggle', methods=['POST'])
 @admin_required
 def admin_gift_tier_toggle(tier_id):
@@ -3223,6 +3521,8 @@ def admin_gift_tier_toggle(tier_id):
     clear_gift_tier_cache()
     return redirect(url_for('admin_gifts'))
 
+# Delete a gift tier and its linked items, then clear the cached tier snapshot.
+# POST /admin/gifts/tiers/<tier_id>/delete is admin-only.
 @app.route('/admin/gifts/tiers/<int:tier_id>/delete', methods=['POST'])
 @admin_required
 def admin_gift_tier_delete(tier_id):
@@ -3234,6 +3534,8 @@ def admin_gift_tier_delete(tier_id):
     flash(f"Gift tier '{name}' deleted.", "info")
     return redirect(url_for('admin_gifts'))
 
+# Validate and add a fixed or choice-group gift item to a tier.
+# POST /admin/gifts/tiers/<tier_id>/items/add is admin-only and refreshes the cache.
 @app.route('/admin/gifts/tiers/<int:tier_id>/items/add', methods=['POST'])
 @admin_required
 def admin_gift_item_add(tier_id):
@@ -3276,6 +3578,8 @@ def admin_gift_item_add(tier_id):
     flash(f"Added '{name}' to '{tier.name}'.", "success")
     return redirect(url_for('admin_gifts'))
 
+# Validate and save an existing gift item's name, quantity, choice group, and stock.
+# POST /admin/gifts/items/<item_id>/edit is admin-only.
 @app.route('/admin/gifts/items/<int:item_id>/edit', methods=['POST'])
 @admin_required
 def admin_gift_item_edit(item_id):
@@ -3315,6 +3619,8 @@ def admin_gift_item_edit(item_id):
     flash(f"Updated gift item '{item.name}'.", "success")
     return redirect(url_for('admin_gifts'))
 
+# Delete a gift-tier item and invalidate the cached tier data.
+# POST /admin/gifts/items/<item_id>/delete is admin-only.
 @app.route('/admin/gifts/items/<int:item_id>/delete', methods=['POST'])
 @admin_required
 def admin_gift_item_delete(item_id):
@@ -3328,6 +3634,8 @@ def admin_gift_item_delete(item_id):
 
 # --- STAFF DASHBOARD & DIRECT PRODUCT MANAGEMENT ---
 
+# Show current order, product, proposal, and feedback counts to store staff.
+# GET /staff/dashboard requires staff or admin access.
 @app.route('/staff/dashboard')
 @staff_required
 def staff_dashboard():
@@ -3349,6 +3657,8 @@ def staff_dashboard():
         unread_feedback_count=unread_feedback_count
     )
 
+# Return feedback entries as JSON for the staff dashboard.
+# GET /staff/api/feedback requires staff or admin access.
 @app.route('/staff/api/feedback')
 @staff_required
 def api_staff_feedback():
@@ -3365,6 +3675,8 @@ def api_staff_feedback():
         for fb in entries
     ])
 
+# Mark one feedback entry Reviewed and return to the dashboard section.
+# POST /staff/feedback/<feedback_id>/review requires staff or admin access.
 @app.route('/staff/feedback/<int:feedback_id>/review', methods=['POST'])
 @staff_required
 def mark_feedback_reviewed(feedback_id):
@@ -3375,6 +3687,8 @@ def mark_feedback_reviewed(feedback_id):
     fallback = url_for('admin_dashboard' if session.get('user_role') == 'admin' else 'staff_dashboard')
     return redirect((request.referrer or fallback) + '#customer-feedback')
 
+# Permanently delete one feedback entry.
+# POST /admin/feedback/<feedback_id>/delete is admin-only.
 @app.route('/admin/feedback/<int:feedback_id>/delete', methods=['POST'])
 @admin_required
 def delete_feedback_entry(feedback_id):
@@ -3384,6 +3698,9 @@ def delete_feedback_entry(feedback_id):
     flash(f"Feedback #{feedback_id} deleted.", "success")
     return redirect((request.referrer or url_for('admin_dashboard')) + '#customer-feedback')
 
+# Display the staff product form or validate and publish a new product directly.
+# GET and POST /staff/add-product require staff or admin access.
+# A successful POST stores the image and product, making the listing active.
 @app.route('/staff/add-product', methods=['GET', 'POST'])
 @staff_required
 def staff_add_product():
@@ -3447,12 +3764,17 @@ def staff_add_product():
 
 # --- STAFF ORDER MANAGEMENT ---
 
+# List all orders for staff and admin order handling.
+# GET /staff/orders requires staff or admin access.
 @app.route('/staff/orders')
 @staff_required
 def staff_orders():
     orders = Order.query.options(joinedload(Order.gifts)).order_by(Order.id.desc()).all()
     return render_template('staff_orders.html', orders=orders)
 
+# Update an order status and record which staff member made the change.
+# POST /staff/order/<order_id>/status requires staff or admin access.
+# Cancelling restores tracked product and gift stock once.
 @app.route('/staff/order/<int:order_id>/status', methods=['POST'])
 @staff_required
 def staff_update_order_status(order_id):
@@ -3483,6 +3805,8 @@ def staff_update_order_status(order_id):
         flash("Invalid order status selected.", "danger")
     return redirect(request.referrer or url_for('staff_orders'))
 
+# List exchange requests with optional status and customer/order search filters.
+# GET /staff/returns requires staff or admin access.
 @app.route('/staff/returns')
 @staff_required
 def staff_returns():
@@ -3518,6 +3842,8 @@ def staff_returns():
         now=datetime.datetime.utcnow()
     )
 
+# Show one exchange request and the status transitions staff may apply.
+# GET /staff/returns/<return_id> requires staff or admin access.
 @app.route('/staff/returns/<int:return_id>')
 @staff_required
 def staff_return_detail(return_id):
@@ -3534,6 +3860,8 @@ def staff_return_detail(return_id):
         now=datetime.datetime.utcnow()
     )
 
+# Record once that the customer paid an amount due for an exchange replacement.
+# POST /staff/returns/<return_id>/difference-paid requires staff or admin access.
 @app.route('/staff/returns/<int:return_id>/difference-paid', methods=['POST'])
 @staff_required
 def mark_exchange_difference_paid(return_id):
@@ -3560,6 +3888,9 @@ def mark_exchange_difference_paid(return_id):
         flash("Price difference was already marked as paid.", "info")
     return redirect(url_for('staff_return_detail', return_id=return_request.id))
 
+# Validate a forward exchange-status change, notes, dispatch stock, and resellable
+# returned stock before saving the staff update.
+# POST /staff/returns/<return_id> requires staff or admin access.
 @app.route('/staff/returns/<int:return_id>', methods=['POST'])
 @staff_required
 def update_return_request(return_id):
@@ -3678,6 +4009,8 @@ def update_return_request(return_id):
     flash(f"Exchange request #{return_request.id} updated.", "success")
     return redirect(redirect_target)
 
+# Search and paginate product reviews and customer feedback for staff.
+# GET /staff/feedback requires staff or admin access.
 @app.route('/staff/feedback')
 @staff_required
 def staff_feedback():
@@ -3727,6 +4060,8 @@ def staff_feedback():
         review_filters={'rating': rating_filter, 'product': product_filter, 'q': search}
     )
 
+# Toggle whether one customer review appears publicly on the product page.
+# POST /staff/feedback/reviews/<review_id>/visibility requires staff or admin access.
 @app.route('/staff/feedback/reviews/<int:review_id>/visibility', methods=['POST'])
 @staff_required
 def toggle_review_visibility(review_id):
@@ -3736,6 +4071,8 @@ def toggle_review_visibility(review_id):
     flash("Review visibility updated.", "success")
     return redirect(request.referrer or url_for('staff_feedback'))
 
+# Permanently delete a customer review from the database.
+# POST /staff/feedback/reviews/<review_id>/delete is admin-only.
 @app.route('/staff/feedback/reviews/<int:review_id>/delete', methods=['POST'])
 @admin_required
 def delete_product_review(review_id):
@@ -3747,6 +4084,9 @@ def delete_product_review(review_id):
 
 # --- PROPOSAL WORKFLOW (PRESERVED) ---
 
+# Display the staff proposal form or save a product proposal with its image.
+# GET and POST /staff/propose-product require staff or admin access.
+# A saved proposal waits for an administrator's approval.
 @app.route('/staff/propose-product', methods=['GET', 'POST'])
 @staff_required
 def propose_product():
@@ -3774,6 +4114,8 @@ def propose_product():
         return redirect(url_for('propose_product'))
     return render_template('propose_product.html')
 
+# List pending product proposals and deletion requests for an administrator.
+# GET /admin/approvals is admin-only.
 @app.route('/admin/approvals')
 @admin_required
 def admin_approvals():
@@ -3785,6 +4127,9 @@ def admin_approvals():
     )
     return render_template('admin_approvals.html', pending=pending, deletion_requests=deletion_requests)
 
+# Remove a product image only when no active product or pending proposal uses it.
+# Database images and legacy local files have separate cleanup paths.
+# Deletion and image-replacement helpers call this after changing references.
 def _cleanup_unreferenced_product_image(img_filename):
     """Remove a DB ProductImage row or legacy local static file if no Product or PendingProduct references it."""
     if not img_filename:
@@ -3816,6 +4161,8 @@ def _cleanup_unreferenced_product_image(img_filename):
         except OSError:
             pass
 
+# Delete a product and its event/review links, then clean up its unused image.
+# The caller commits the database transaction after this helper returns.
 def delete_product_safely(product):
     """Delete a Product and its dependent EventProduct/ProductReview rows cleanly."""
     img_name = product.img
@@ -3825,6 +4172,8 @@ def delete_product_safely(product):
     db.session.flush()
     _cleanup_unreferenced_product_image(img_name)
 
+# Delete every product matching a category and brand, returning the deleted count.
+# Admin deletion handlers use this to remove related rows and images safely.
 def delete_category_safely(category_name, brand_name):
     """Delete all products in a (category, brand) pair cleanly without FK errors."""
     items = Product.query.filter(
@@ -3836,6 +4185,8 @@ def delete_category_safely(category_name, brand_name):
         delete_product_safely(item)
     return count
 
+# Show the staff catalog with optional search and category filters.
+# GET /staff/catalog and GET /staff/products are aliases for staff and admins.
 @app.route('/staff/catalog')
 @app.route('/staff/products')
 @staff_required
@@ -3881,6 +4232,8 @@ def staff_catalog():
         selected_category=selected_category,
     )
 
+# Display a product-edit form or validate and save its catalog fields and image.
+# GET and POST /staff/products/<pid>/edit require staff or admin access.
 @app.route('/staff/products/<int:pid>/edit', methods=['GET', 'POST'])
 @staff_required
 def staff_edit_product(pid):
@@ -3959,6 +4312,8 @@ def staff_edit_product(pid):
         existing_categories=existing_categories,
     )
 
+# Mark a product inactive so it no longer appears in customer listings.
+# POST /staff/products/<pid>/remove requires staff or admin access.
 @app.route('/staff/products/<int:pid>/remove', methods=['POST'])
 @staff_required
 def staff_remove_product(pid):
@@ -3969,6 +4324,8 @@ def staff_remove_product(pid):
     flash(f"Product '{product.name}' was removed from the store.", "info")
     return redirect(request.referrer or url_for('staff_catalog'))
 
+# Restore a previously inactive product to active customer listings.
+# POST /staff/products/<pid>/restore requires staff or admin access.
 @app.route('/staff/products/<int:pid>/restore', methods=['POST'])
 @staff_required
 def staff_restore_product(pid):
@@ -3979,6 +4336,8 @@ def staff_restore_product(pid):
     flash(f"Product '{product.name}' was restored to the store.", "success")
     return redirect(request.referrer or url_for('staff_catalog'))
 
+# Permanently delete an active product and approve matching deletion requests.
+# POST /admin/delete-product/<pid> is admin-only.
 @app.route('/admin/delete-product/<int:pid>', methods=['POST'])
 @admin_required
 def admin_delete_product(pid):
@@ -3992,6 +4351,8 @@ def admin_delete_product(pid):
     flash(f"Product '{name}' has been permanently deleted.", "success")
     return redirect(request.referrer or url_for('staff_catalog'))
 
+# Permanently delete all products for a submitted category and brand.
+# POST /admin/delete-category is admin-only and approves matching requests.
 @app.route('/admin/delete-category', methods=['POST'])
 @admin_required
 def admin_delete_category():
@@ -4011,6 +4372,8 @@ def admin_delete_category():
     flash(f"Category '{brand_name}' ({category_name}) and {deleted_count} product(s) deleted.", "success")
     return redirect(request.referrer or url_for('staff_catalog'))
 
+# Create one pending product or category deletion request from a staff submission.
+# POST /staff/request-deletion requires staff or admin access.
 @app.route('/staff/request-deletion', methods=['POST'])
 @staff_required
 def staff_request_deletion():
@@ -4060,6 +4423,8 @@ def staff_request_deletion():
     flash(f"Deletion request submitted for '{target_name}'.", "success")
     return redirect(request.referrer or url_for('staff_catalog'))
 
+# Approve a deletion request and remove its target, or mark the request rejected.
+# POST /admin/deletion-requests/<req_id>/<action> is admin-only.
 @app.route('/admin/deletion-requests/<int:req_id>/<action>', methods=['POST'])
 @admin_required
 def handle_deletion_request(req_id, action):
@@ -4080,6 +4445,8 @@ def handle_deletion_request(req_id, action):
         flash(f"Deletion request for '{req.target_name}' was rejected.", "info")
     return redirect(url_for('admin_approvals'))
 
+# Approve a staff proposal into the catalog or mark it rejected and clean its image.
+# POST /admin/approvals/<pid>/<action> is admin-only.
 @app.route('/admin/approvals/<int:pid>/<action>', methods=['POST'])
 @admin_required
 def update_approval(pid, action):
@@ -4106,6 +4473,8 @@ def update_approval(pid, action):
     return redirect(url_for('admin_approvals'))
 
 # Startup Logic
+# Startup: create missing tables, add the feedback status column if needed, and
+# translate legacy exchange statuses; failures are logged for later diagnosis.
 with app.app_context():
     try:
         db.create_all()

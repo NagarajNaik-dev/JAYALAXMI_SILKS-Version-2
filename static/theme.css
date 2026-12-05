@@ -1,3 +1,6 @@
+/* Shared styling for storefront and staff pages, loaded by templates/base.html. */
+/* It groups global layout, reusable components, and seasonal event banners. */
+/* If you remember one thing: this file owns the shared color and UI theme. */
 /*    Premium Maroon Theme Variables */
 :root {
   --maroon: #800000;       /* Primary maroon color */
@@ -177,6 +180,7 @@ body {
   }
 }
 
+/* Keep product-card images at a consistent portrait shape. */
 .small-img,
 .small-imgmen,
 .product-card-img {
@@ -220,10 +224,12 @@ body {
   word-break: break-word;
 }
 
+/* Apply the shared gold accent to text and review-star controls. */
 .text-gold {
   color: var(--gold) !important;
 }
 
+/* Arrange interactive review stars from right to left for checked-state styling. */
 .review-stars {
   display: inline-flex;
   flex-direction: row-reverse;

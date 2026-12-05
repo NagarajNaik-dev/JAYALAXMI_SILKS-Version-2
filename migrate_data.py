@@ -1,3 +1,6 @@
+# This standalone script copies selected rows from the local SQLite database
+# into the configured Supabase PostgreSQL database. An operator runs it manually;
+# no Flask route calls it. If you only remember one thing: it inserts data remotely.
 """
 migrate_data.py — One-off data migration: SQLite → Supabase (Postgres)
 
@@ -60,6 +63,9 @@ pg_engine = create_engine(supabase_url, echo=False)
 TABLE_ORDER = ['user', 'feedback', 'product', 'order', 'pending_product']
 
 
+# Copy one reflected source table into its matching destination table.
+# Inputs are the table name and both database engines; returns rows inserted.
+# Called by main() in foreign-key order and writes rows to the destination.
 def migrate_table(table_name, src_engine, dst_engine):
     """Read all rows from source and insert into destination."""
     
@@ -128,6 +134,9 @@ def migrate_table(table_name, src_engine, dst_engine):
     return len(row_dicts)
 
 
+# Run the configured migration table by table and print its progress and totals.
+# It reads the module-level engines and table order; called by the script entry point.
+# Returns nothing and can insert data into Supabase.
 def main():
     print("=" * 60)
     print("Jayalaxmi Silks — Data Migration: SQLite → Supabase")

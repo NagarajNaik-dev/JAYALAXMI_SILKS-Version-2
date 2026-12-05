@@ -1,3 +1,7 @@
+{# GET and POST /staff/add-product for staff and admins; it extends base.html. #}
+{# The route passes existing_brands for autocomplete; POST publishes a new product. #}
+{# Sections: product fields, optional stock, image preview, and direct publication. #}
+{# Remember: this form publishes products directly to the catalog. #}
 {% extends "base.html" %}
 {% block content %}
 <div class="row justify-content-center">

@@ -1,3 +1,7 @@
+{# GET /admin/events for staff and admins; it extends base.html. #}
+{# The route passes events; shared context provides user_role and IST time helpers. #}
+{# Sections: event list, status, date range, discount, and role-based actions. #}
+{# If you only remember one thing: staff see a read-only event list. #}
 {% extends "base.html" %}
 
 {% block content %}

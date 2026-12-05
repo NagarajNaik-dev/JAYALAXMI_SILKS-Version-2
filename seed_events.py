@@ -1,3 +1,6 @@
+# This standalone command creates missing festive-event draft rows.
+# The README documents how to run it; no application route calls it.
+# If you only remember one thing: seeded events remain inactive.
 """
 Seed script for Jayalaxmi Silks Festive Events.
 Inserts INACTIVE draft events with names only.
@@ -92,6 +95,9 @@ DRAFT_EVENTS = [
     }
 ]
 
+# Add any missing names from DRAFT_EVENTS without activating or dating them.
+# It uses the Flask app context, writes through SQLAlchemy, and returns nothing.
+# Called by the script entry point when an operator runs this file.
 def seed_events():
     with app.app_context():
         # Ensure tables exist

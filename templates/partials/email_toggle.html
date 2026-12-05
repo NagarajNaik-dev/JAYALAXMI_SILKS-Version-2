@@ -1,3 +1,9 @@
+{# Reusable email display macro imported by admin and staff management pages. #}
+{# It receives an email value and returns a show button or unavailable label. #}
+{# It only renders markup; the page JavaScript controls whether the address is shown. #}
+{# If you only remember one thing: this keeps email visibility opt-in on those pages. #}
+{# Render one email address as a button, or an unavailable label when it is empty. #}
+{# Input: email text or an empty value. Output: button or fallback markup. #}
 {% macro email_toggle(email) -%}
 {% if email %}
 <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-muted email-visibility-toggle" data-email="{{ email }}" aria-label="Show email address" aria-pressed="false">Show email</button>

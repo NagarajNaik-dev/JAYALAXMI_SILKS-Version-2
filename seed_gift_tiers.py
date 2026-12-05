@@ -1,3 +1,6 @@
+# This standalone command creates missing complimentary-gift tier drafts.
+# The README documents how to run it; no application route calls it.
+# If you only remember one thing: seeded gift tiers start inactive.
 """
 Seed script for Jayalaxmi Silks Complimentary Gift Tiers.
 Inserts the 4 complimentary gift tiers as INACTIVE drafts so the admin
@@ -61,6 +64,9 @@ DEFAULT_GIFT_TIERS = [
 ]
 
 
+# Add any missing tiers and their gift choices from DEFAULT_GIFT_TIERS.
+# It uses the Flask app context, writes through SQLAlchemy, and returns nothing.
+# Called by the script entry point when an operator runs this file.
 def seed_gift_tiers():
     with app.app_context():
         db.create_all()

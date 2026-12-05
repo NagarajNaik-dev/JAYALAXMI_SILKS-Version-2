@@ -1,3 +1,9 @@
+{# Pricing macros imported by product lists, cart, and product-detail templates. #}
+{# They receive effective-price data or a product and return display-only markup. #}
+{# Sections: festive ribbon, current and original prices, and stock warning. #}
+{# Remember: these macros display prices; they do not calculate them. #}
+{# Render a festive ribbon from the effective-price data and optional CSS class. #}
+{# Output is a badge only when the effective price reports a discount. #}
 {% macro render_offer_ribbon(eff, extra_class='position-absolute top-0 end-0 m-2') %}
   {% if eff and eff.has_discount %}
     <span class="badge festive-offer-ribbon shadow-sm {{ extra_class }}" style="z-index: 2;">
@@ -6,6 +12,8 @@
   {% endif %}
 {% endmacro %}
 
+{# Render the effective price and, when discounted, its original price. #}
+{# Inputs: effective-price data and optional wrapper and price CSS classes. #}
 {% macro render_price(eff, wrapper_class='mb-2', price_class='fw-bold text-maroon') %}
   <div class="d-flex align-items-baseline gap-2 flex-wrap {{ wrapper_class }}">
     <span class="{{ price_class }}">{{ eff.final_price|currency }}</span>
@@ -15,6 +23,8 @@
   </div>
 {% endmacro %}
 
+{# Show an out-of-stock badge for a tracked product with zero or less stock. #}
+{# Inputs: product and optional CSS class; output is display-only markup. #}
 {% macro render_stock_badge(product, extra_class='mb-2') %}
   {% if product and product.stock is not none and product.stock <= 0 %}
     <div class="{{ extra_class }}">

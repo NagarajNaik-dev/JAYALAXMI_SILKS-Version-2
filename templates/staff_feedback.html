@@ -1,3 +1,8 @@
+{# GET /staff/feedback for staff and admins; it extends base.html. #}
+{# Route passes tab, reviews, feedback_entries, products, and review_filters. #}
+{# It also passes total_reviews, overall_average, and recent_low_reviews. #}
+{# Sections: filtered product reviews or filtered site feedback, with pagination. #}
+{# Staff can hide reviews; admins can delete them. #}
 {% extends "base.html" %}
 {% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}

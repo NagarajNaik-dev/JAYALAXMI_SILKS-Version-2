@@ -1,3 +1,7 @@
+{# Admin-only GET /admin/users; it extends base.html. #}
+{# The route passes all users; shared context provides email and display helpers. #}
+{# Sections: account totals, user search, roles, and staff promotion or removal. #}
+{# If you only remember one thing: admins manage roles for existing accounts here. #}
 {% extends "base.html" %}
 {% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}

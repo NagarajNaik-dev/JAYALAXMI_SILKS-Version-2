@@ -1,3 +1,8 @@
+{# GET /staff/returns for staff and admins; it extends base.html. #}
+{# Route passes returns, statuses, transitions, requested_count, and UTC now. #}
+{# It also passes normalize_return_status for display and status checks. #}
+{# Sections: search, status filter, exchange list, overdue state, and quick updates. #}
+{# If you only remember one thing: staff review and advance exchange requests here. #}
 {% extends "base.html" %}
 {% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}

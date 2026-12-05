@@ -1,6 +1,11 @@
+// This browser module runs the shared loading spinner and request hooks.
+// templates/base.html loads it and exposes its controls as JayalaxmiSpinner.
+// If you remember one thing: concurrent requests share one balanced spinner.
+// The SVG is built per instance so its internal element IDs stay unique.
 (function (global) {
   'use strict';
 
+  // Timing and progress limits used by the animation state machine.
   var TIMELINE_MS = 2100;
   var DEFAULT_TYPICAL_MS = 300;
   var HIST_MAX_SAMPLES = 5;
@@ -19,10 +24,12 @@
 
   var instanceCounter = 0;
 
+  // Keep a number inside the inclusive range supplied by the caller.
   function clamp(val, min, max) {
     return Math.min(max, Math.max(min, val));
   }
 
+  // Avoid showing a second loader while the first-visit intro is active.
   function isIntroActive() {
     if (typeof document === 'undefined') return false;
     return (
@@ -31,6 +38,7 @@
     );
   }
 
+  // Check the browser preference before starting motion effects.
   function prefersReducedMotion() {
     return (
       typeof window !== 'undefined' &&
@@ -39,12 +47,14 @@
     );
   }
 
+  // Estimate a request duration from recent session samples, using a safe fallback.
   function readEstimate(key) {
     try {
       var raw = window.sessionStorage.getItem(HIST_PREFIX + (key || 'default'));
       if (!raw) return DEFAULT_TYPICAL_MS;
       var arr = JSON.parse(raw);
       if (!Array.isArray(arr) || arr.length === 0) return DEFAULT_TYPICAL_MS;
+      // Use the median so one unusually slow request does not dominate the estimate.
       var sorted = arr.slice().sort(function (a, b) { return a - b; });
       var mid = Math.floor(sorted.length / 2);
       var med = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
@@ -54,6 +64,7 @@
     }
   }
 
+  // Save a bounded set of recent request durations for later spinner timing.
   function recordEstimate(key, durationMs) {
     if (!isFinite(durationMs) || durationMs <= 0) return;
     try {
@@ -71,7 +82,9 @@
     }
   }
 
+  // Build one emblem as SVG markup; uid prevents ID collisions between instances.
   function buildEmblemSvg(uid) {
+    // 1. Prefix every definition ID with this spinner's unique instance ID.
     var satinId = uid + 'satinGold';
     var petalId = uid + 'petalGold';
     var sparkId = uid + 'sparkGrad';
@@ -83,6 +96,7 @@
     var pSlender = uid + 'petalSlender';
     var pMainHoriz = uid + 'petalMainHoriz';
 
+    // 2. Return both mirrored flowers with delays for each ring of petals.
     function petalGroup(delayMs) {
       return (
         '<g transform="rotate(-140)"><use href="#' + pInner + '" class="jl-petal" data-delay="' + delayMs[0] + '" /></g>' +
@@ -99,6 +113,7 @@
 
     var delays = [1000, 1100, 1200, 1300, 1400];
 
+    // 3. Assemble the gradients, center, scrolls, and matching floral groups.
     return (
       '<svg id="' + uid + 'jayalaxmiEmblem" viewBox="0 0 300 130" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
         '<defs>' +
@@ -144,8 +159,12 @@
     );
   }
 
+  // Create a spinner controller and its private timer, animation, and DOM state.
+  // Options choose size, label, overlay, container, timing, and request key.
+  // The returned methods control loading; start and destroy can change the DOM.
   function createSpinnerInstance(options) {
     options = options || {};
+    // 1. Resolve defaults once, then keep the active overlay state per instance.
     var size = options.size !== undefined ? options.size : 140;
     var defaultOverlay = options.overlay || 'none';
     var defaultScrim = Boolean(options.scrim);
@@ -186,12 +205,14 @@
     var mounted = false;
     var destroyed = false;
 
+    // Track a timer so it can be cancelled when the request ends or resets.
     function addTimer(fn, ms) {
       var id = setTimeout(fn, ms);
       timers.push(id);
       return id;
     }
 
+    // Cancel every timer owned by this spinner instance.
     function clearTimers() {
       for (var i = 0; i < timers.length; i++) {
         clearTimeout(timers[i]);
@@ -199,6 +220,7 @@
       timers = [];
     }
 
+    // Stop the current animation frame loop, if one is scheduled.
     function stopRaf() {
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
@@ -206,6 +228,7 @@
       }
     }
 
+    // Cancel Web Animations before removing or rebuilding the spinner.
     function cancelAnimations() {
       for (var i = 0; i < animations.length; i++) {
         try {
@@ -215,6 +238,7 @@
       animations = [];
     }
 
+    // Mark main content busy only when the spinner covers the whole page.
     function setMainBusy(busy) {
       if (activeOverlay !== 'page') return;
       var main = document.querySelector('main');
@@ -226,11 +250,13 @@
       }
     }
 
+    // Set the spinner's CSS size value from a number or CSS string.
     function applySize(el) {
       var sizeVal = typeof size === 'number' ? size + 'px' : String(size);
       el.style.setProperty('--jl-size', sizeVal);
     }
 
+    // Prepare paused Web Animations, or use the static emblem when needed.
     function setupAnimations() {
       if (!spinnerEl) return;
       reduced = prefersReducedMotion();
@@ -252,6 +278,7 @@
       var topLen = topDef.getTotalLength();
       var botLen = botDef.getTotalLength();
 
+      // Register each animation paused so syncProgress can seek to one timeline.
       function registerAnim(el, keyframes, timing) {
         if (!el) return;
         var anim = el.animate(keyframes, timing);
@@ -259,6 +286,7 @@
         animations.push(anim);
       }
 
+      // Reveal the center before drawing the emblem's scrolls and petals.
       if (dot) {
         registerAnim(
           dot,
@@ -283,6 +311,7 @@
         );
       }
 
+      // Draw both scroll halves from their measured path lengths.
       strokes.forEach(function (el) {
         var len = el.getAttribute('data-half') === 'top' ? topLen : botLen;
         el.style.strokeDasharray = String(len);
@@ -299,6 +328,7 @@
         );
       });
 
+      // Bloom each petal after its configured delay.
       petals.forEach(function (el) {
         var d = parseFloat(el.getAttribute('data-delay') || '1000');
         registerAnim(
@@ -327,6 +357,7 @@
       syncProgress(p);
     }
 
+    // Seek all animations to the same point on the spinner timeline.
     function syncProgress(progressVal) {
       var clamped = clamp(progressVal, 0, 1);
       var timeMs = clamped * TIMELINE_MS;
@@ -344,10 +375,12 @@
       }
     }
 
+    // Add the spinner to its target, label it for assistive technology, and animate it.
     function mount() {
       if (mounted || destroyed) return;
       mounted = true;
 
+      // 2. Create the accessible host and generate this instance's SVG.
       host = document.createElement('div');
       host.className = 'jl-spinner-host jl-overlay-' + activeOverlay + (activeScrim ? ' jl-scrim' : '') + ' jl-entering';
       host.setAttribute('role', 'status');
@@ -369,15 +402,18 @@
       parent.appendChild(host);
       setMainBusy(true);
 
+      // 3. Prepare the animation and remove the entrance state on the next frame.
       setupAnimations();
 
       if (host.classList.contains('jl-entering')) {
+        // Let the browser render the initial state before revealing the spinner.
         requestAnimationFrame(function () {
           if (host) host.classList.remove('jl-entering');
         });
       }
     }
 
+    // Remove the spinner and restore all per-request state to its defaults.
     function unmount() {
       stopRaf();
       clearTimers();
@@ -400,11 +436,13 @@
       activeScrim = defaultScrim;
     }
 
+    // Cancel active work and return the instance to its idle state.
     function reset() {
       activeCount = 0;
       unmount();
     }
 
+    // Start the final fade and keep the frame loop alive until it completes.
     function beginFinalFade() {
       phase = 'final-fade';
       phaseElapsedMs = 0;
@@ -418,6 +456,7 @@
       ensureRaf();
     }
 
+    // Reconstruct a phase snapshot when a delayed spinner first becomes visible.
     function computeStateAtElapsed(elapsedMs) {
       if (elapsedMs < cycleDurationMs) {
         return {
@@ -448,17 +487,22 @@
       }
     }
 
+    // Advance one animation frame through loading, wrapping, and completion phases.
+    // Input: frame time. Side effects: updates progress, opacity, and DOM state.
     function tick(now) {
       rafId = null;
+      // 1. Pause while hidden or destroyed; the visibility handler restarts the loop.
       if (destroyed || document.hidden) {
         return;
       }
 
+      // 2. Limit large frame gaps so returning from a background tab cannot jump ahead.
       var rawDt = lastFrameTs ? Math.max(0, now - lastFrameTs) : 16;
       var dt = Math.min(MAX_FRAME_DT_MS, rawDt);
       lastFrameTs = now;
       phaseElapsedMs += dt;
 
+      // 3. Update the current phase, then request another frame when work remains.
       if (phase === 'loading') {
         if (reduced) {
           return;
@@ -540,6 +584,7 @@
       }
     }
 
+    // Schedule one animation frame only when the page and instance can advance.
     function ensureRaf() {
       if (rafId === null && !document.hidden && !destroyed) {
         lastFrameTs = performance.now();
@@ -547,6 +592,8 @@
       }
     }
 
+    // Begin or join a loading request, choosing the requested overlay and timing.
+    // Inputs: optional key and options. Side effects: updates the shared count and DOM.
     function start(overrideKey, startOpts) {
       if (destroyed) return;
       if (isIntroActive()) return;
@@ -554,6 +601,7 @@
       if (overrideKey) key = overrideKey;
       startOpts = startOpts || {};
 
+      // 1. Set the overlay for the first request, or promote it to cover the page.
       if (activeCount === 0 && phase === 'idle') {
         activeOverlay = startOpts.overlay || defaultOverlay;
         activeContainer = startOpts.container !== undefined ? startOpts.container : defaultContainer;
@@ -572,6 +620,7 @@
         }
       }
 
+      // 2. Count overlapping requests; only the first one starts the animation.
       activeCount += 1;
 
       if (
@@ -607,6 +656,7 @@
       var nowTs = performance.now();
       var isChained = lastDoneTs > 0 && (nowTs - lastDoneTs) <= CHAIN_WINDOW_MS;
 
+      // 3. Use prior durations to time the first cycle and delay showing the loader.
       expectedMs = readEstimate(key);
       showDelayMs = explicitShowDelay !== null ? explicitShowDelay : clamp(1.25 * expectedMs, 150, 500);
       cycleDurationMs = clamp(expectedMs * 1.1, MIN_CYCLE1_MS, MAX_CYCLE1_MS);
@@ -619,6 +669,7 @@
       p = 0;
       determinateProgress = null;
 
+      // 4. Mount now when requested, otherwise wait and catch up to elapsed time.
       if (showDelayMs <= 0) {
         var elapsedNow = Math.max(0, nowTs - loadStartTs);
         var syncNow = computeStateAtElapsed(elapsedNow);
@@ -652,11 +703,15 @@
       }
     }
 
+    // Complete one loading reference; only the final completion hides the spinner.
+    // The observed duration is saved so later requests can use a better estimate.
     function done() {
       if (destroyed) return;
+      // 1. Keep the spinner visible until every overlapping request has finished.
       if (activeCount > 0) activeCount -= 1;
       if (activeCount > 0) return;
 
+      // 2. Save this request's duration for future show-delay and cycle estimates.
       var nowTs = performance.now();
       lastDoneTs = nowTs;
       var realL = loadStartTs > 0 ? Math.max(1, nowTs - loadStartTs) : DEFAULT_TYPICAL_MS;
@@ -677,6 +732,7 @@
       }
       setMainBusy(false);
 
+      // 3. Scale the finish animation to the observed request duration.
       // Wrap-up scaled to real load time L (worst case <= 460ms + <=16ms frame quant <= 480ms)
       var scaledW = clamp(0.25 * realL, 80, 290);
       wrapHoldMs = clamp(0.05 * realL, 0, 40);
@@ -708,6 +764,7 @@
       }
     }
 
+    // Set progress from zero to one; null restores indeterminate mode.
     function setProgress(val) {
       if (val === null || val === undefined) {
         determinateProgress = null;
@@ -719,6 +776,7 @@
       }
     }
 
+    // Update an instance from an options object with progress or loading state.
     function update(nextOpts) {
       if (!nextOpts) return;
       if (nextOpts.progress !== undefined) setProgress(nextOpts.progress);
@@ -726,6 +784,7 @@
       if (nextOpts.loading === false && activeCount > 0) done();
     }
 
+    // Pause frame work while hidden, then resume any phase that is still active.
     function onVisibilityChange() {
       if (destroyed) return;
       if (document.hidden) {
@@ -748,6 +807,7 @@
 
     document.addEventListener('visibilitychange', onVisibilityChange);
 
+    // Permanently stop this instance, remove its listener, and clear its DOM.
     function destroy() {
       destroyed = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -766,6 +826,7 @@
       setProgress: setProgress,
       update: update,
       destroy: destroy,
+      // Return a read-only snapshot for status and diagnostics.
       getState: function () {
         return {
           phase: phase,
@@ -780,6 +841,8 @@
     };
   }
 
+  // Create a spinner constrained to one container instead of the full page.
+  // Input: an element or selector and normal spinner options; output: controller.
   function LoadingBoundary(containerOrSelector, options) {
     var container =
       typeof containerOrSelector === 'string'
@@ -804,6 +867,7 @@
   var lastInteractionEl = null;
   var lastInteractionAt = 0;
 
+  // Remember the latest clicked element so request hooks can choose an overlay.
   function recordInteraction(target) {
     if (target && target.nodeType === 1) {
       lastInteractionEl = target;
@@ -811,16 +875,19 @@
     }
   }
 
+  // Return the recent interaction only while it is still relevant to a request.
   function getRecentInteractionEl() {
     if (!lastInteractionEl) return null;
     if (Date.now() - lastInteractionAt > 250) return null;
     return lastInteractionEl;
   }
 
+  // Check whether an element or its parent opts out of automatic loading UI.
   function hasNoSpinnerAttr(el) {
     return Boolean(el && el.closest && el.closest('[data-no-spinner]'));
   }
 
+  // Ignore third-party, static-asset, and background requests when classifying URLs.
   function isBackgroundOrAssetRequest(urlStr) {
     if (!urlStr) return false;
     try {
@@ -847,6 +914,7 @@
     }
   }
 
+  // Detect the opt-out header across Fetch Headers, pairs, and plain objects.
   function hasNoSpinnerHeader(headers) {
     if (!headers) return false;
     if (typeof headers.get === 'function') {
@@ -865,6 +933,7 @@
     return false;
   }
 
+  // Choose page or local-area coverage from the request and triggering element.
   function resolveOverlayOptions(method, triggerEl) {
     var upper = String(method || 'GET').toUpperCase();
     var overrideEl = triggerEl && triggerEl.closest ? triggerEl.closest('[data-spinner]') : null;
@@ -891,16 +960,19 @@
     return { overlay: 'page', container: null };
   }
 
+  // Disable a submit button during a request and return a function to restore it.
   function disablePendingButton(btn) {
     if (!btn || btn.disabled) return null;
     btn.disabled = true;
     btn.setAttribute('data-jl-disabled', '1');
     return function restore() {
+      // Remove only the marker added by this helper.
       btn.disabled = false;
       btn.removeAttribute('data-jl-disabled');
     };
   }
 
+  // Re-enable buttons left disabled after a page is restored from browser history.
   function restoreAllDisabledButtons() {
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
     var btns = document.querySelectorAll('[data-jl-disabled="1"]');
@@ -910,10 +982,14 @@
     });
   }
 
+  // Wrap Fetch and XMLHttpRequest so network work starts and ends the page spinner.
+  // Side effects: replaces browser methods once and tracks request completion.
   function installNetworkHooks() {
     // 1. Wrap window.fetch
+    // Wrap Fetch unless it was already wrapped by this module.
     if (typeof global.fetch === 'function' && !global.fetch.__jlWrapped) {
       var origFetch = global.fetch;
+      // Route each opted-in Fetch request through a balanced spinner start and done.
       var wrappedFetch = function (input, init) {
         init = init || {};
         var urlStr = typeof input === 'string' ? input : (input && input.url) || '';
@@ -941,6 +1017,7 @@
         pageSpinner.start(key, overlayOpts);
 
         var settled = false;
+        // Finish once even if both success/error paths or a sync throw are involved.
         function settle() {
           if (settled) return;
           settled = true;
@@ -977,12 +1054,14 @@
     }
 
     // 2. Wrap XMLHttpRequest
+    // Use its loadend event for completion.
     if (typeof global.XMLHttpRequest === 'function' && !global.XMLHttpRequest.prototype.__jlWrapped) {
       var XHRProto = global.XMLHttpRequest.prototype;
       var origOpen = XHRProto.open;
       var origSetHeader = XHRProto.setRequestHeader;
       var origSend = XHRProto.send;
 
+      // Save request details when the XHR is opened.
       XHRProto.open = function (method, url) {
         this.__jlMethod = String(method || 'GET').toUpperCase();
         this.__jlUrl = String(url || '');
@@ -990,6 +1069,7 @@
         return origOpen.apply(this, arguments);
       };
 
+      // Respect the same explicit opt-out header used by Fetch.
       XHRProto.setRequestHeader = function (name, value) {
         if (String(name || '').toLowerCase() === 'x-no-spinner') {
           this.__jlNoSpinner = true;
@@ -997,6 +1077,7 @@
         return origSetHeader.apply(this, arguments);
       };
 
+      // Start the spinner for visible requests and always settle on completion.
       XHRProto.send = function () {
         if (this.__jlNoSpinner) {
           return origSend.apply(this, arguments);
@@ -1019,6 +1100,7 @@
         pageSpinner.start(key, overlayOpts);
 
         var settled = false;
+        // Guard against finishing the same XHR more than once.
         function settle() {
           if (settled) return;
           settled = true;
@@ -1045,7 +1127,10 @@
     }
   }
 
+  // Add spinner behavior to internal navigation, form submissions, and page restore.
+  // Side effects: records interaction handlers and starts the page-level spinner.
   function wirePageNavigation() {
+    // 1. Use the previous page's saved start time to improve future route estimates.
     // Record completed navigation duration from previous page if present
     try {
       var rawNav = window.sessionStorage.getItem(NAV_PENDING_KEY);
@@ -1058,6 +1143,7 @@
       }
     } catch (e) {}
 
+    // Check whether a link should trigger an in-app full-page loading indicator.
     function isInternalNavLink(anchor) {
       if (!anchor || !anchor.href) return false;
       if (anchor.target && anchor.target.toLowerCase() === '_blank') return false;
@@ -1079,6 +1165,7 @@
       }
     }
 
+    // Start the spinner for a valid form submit and remember its route timing.
     function startFormNavigation(form, submitter) {
       if (!form || form.tagName !== 'FORM') return;
       if (form.target && form.target.toLowerCase() === '_blank') return;
@@ -1117,6 +1204,7 @@
       }
     }
 
+    // Track pointer interaction so later Fetch and XHR calls can find their trigger.
     document.addEventListener(
       'pointerdown',
       function (e) {
@@ -1125,6 +1213,7 @@
       true
     );
 
+    // 2. Intercept ordinary same-site links, but leave modified clicks alone.
     document.addEventListener('click', function (e) {
       recordInteraction(e.target);
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
@@ -1147,6 +1236,7 @@
       pageSpinner.start(routeKey, overlayOpts);
     });
 
+    // Track valid submits before the browser begins its normal navigation.
     document.addEventListener('submit', function (e) {
       if (e.defaultPrevented) return;
       var form = e.target;
@@ -1156,6 +1246,7 @@
       startFormNavigation(form, e.submitter || null);
     });
 
+    // Also cover direct form.submit() calls, which do not emit a submit event.
     // Wrap programmatic form.submit() (e.g., onchange="this.form.submit()") which bypasses submit events
     if (typeof global.HTMLFormElement === 'function' && !global.HTMLFormElement.prototype.__jlWrapped) {
       var origSubmit = global.HTMLFormElement.prototype.submit;
@@ -1166,6 +1257,7 @@
       global.HTMLFormElement.prototype.__jlWrapped = true;
     }
 
+    // 3. Restore disabled buttons and clear stale spinner state after page history.
     window.addEventListener('pageshow', function (e) {
       restoreAllDisabledButtons();
       if (e && e.persisted) {
@@ -1178,6 +1270,8 @@
     });
   }
 
+  // Call Fetch with optional spinner key and triggering element metadata.
+  // Inputs: Fetch arguments and options; output: the original Fetch promise.
   function trackFetch(input, init, opts) {
     opts = opts || {};
     var mergedInit = Object.assign({}, init || {});
@@ -1186,8 +1280,10 @@
     return global.fetch(input, mergedInit);
   }
 
+  // Install network wrappers before page code starts issuing requests.
   installNetworkHooks();
 
+  // Wait for the DOM only when this script runs before it has finished loading.
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', wirePageNavigation);
@@ -1196,11 +1292,13 @@
     }
   }
 
+  // Public API for page-wide and local loading indicators.
   global.JayalaxmiSpinner = {
     create: createSpinnerInstance,
     useLoadingProgress: createSpinnerInstance,
     LoadingBoundary: LoadingBoundary,
     trackFetch: trackFetch,
+    // Expose the active request count without returning internal state.
     getCounter: function () {
       return pageSpinner.getState().activeCount;
     },

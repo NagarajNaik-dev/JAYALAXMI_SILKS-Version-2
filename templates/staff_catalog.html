@@ -1,3 +1,7 @@
+{# GET /staff/catalog and /staff/products for staff and admins; extends base.html. #}
+{# The route passes categories, products, all_categories, and active search filters. #}
+{# Sections: searchable products, stock and status, actions, and active categories. #}
+{# Remember: staff manage catalog items, stock, categories, and visibility. #}
 {% extends "base.html" %}
 {% from "partials/catalog_delete_controls.html" import category_delete_control with context %}
 {% block content %}

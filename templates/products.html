@@ -1,3 +1,7 @@
+{# Public category listing rendered by category_view; it extends base.html. #}
+{# The route passes category, products, and ratings; shared filters format prices. #}
+{# Sections: category heading and product cards with price, stock, and ratings. #}
+{# If you only remember one thing: products come from the active catalog. #}
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
 {% from "partials/product_price.html" import render_offer_ribbon, render_price, render_stock_badge %}

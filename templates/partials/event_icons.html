@@ -1,3 +1,7 @@
+{# Event artwork included by base, home, offers, and event-management templates. #}
+{# It reads theme, or falls back to banner_event.theme and then a generic motif. #}
+{# Sections: themed SVG motifs for Diwali, Dasara, monsoon, or a generic event. #}
+{# If you only remember one thing: the selected theme changes the decorative icon. #}
 {% set icon_theme = (theme or (banner_event.theme if banner_event else 'generic'))|lower %}
 {% if 'diwali' in icon_theme %}
   <!-- Diwali Diya Icon -->

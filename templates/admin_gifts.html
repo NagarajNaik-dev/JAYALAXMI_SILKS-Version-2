@@ -1,3 +1,7 @@
+{# GET gift-tier list for staff and admins; it extends base.html. #}
+{# The route passes tiers; shared context supplies user_role and IST time helpers. #}
+{# Sections: tier creation, existing tier details, gift items, and stock controls. #}
+{# If you only remember one thing: staff view these tiers but admins manage them. #}
 {% extends "base.html" %}
 {% block content %}
 <div class="container py-4">
