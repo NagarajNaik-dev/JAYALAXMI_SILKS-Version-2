@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% from "partials/rating.html" import render_rating %}
-{% from "partials/catalog_delete_controls.html" import product_delete_control with context %}
 {% from "partials/product_price.html" import render_offer_ribbon, render_price, render_stock_badge %}
 {% block content %}
 <h2 class="mb-3">{{ brand }} Collection (kidswear)</h2>
@@ -25,7 +24,6 @@
         <!-- View details button -->
         <a href="{{ url_for('product_detail', pid=p.id) }}" 
            class="btn btn-maroon mt-auto">View Details</a>
-        {{ product_delete_control(p, extra_class='mt-2 w-100') }}
       </div>
     </div>
   </div>

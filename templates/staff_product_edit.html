@@ -35,6 +35,7 @@
       </div>
 
       <form method="post" action="{{ url_for('staff_edit_product', pid=product.id) }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="row g-3 mb-3">
           <div class="col-md-6">
             <label class="form-label fw-semibold">Category <span class="text-danger">*</span></label>

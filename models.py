@@ -64,17 +64,39 @@ class ReturnRequest(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     order_id = db.Column(db.Integer, db.ForeignKey('order.id'), nullable=False, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    order_line_index = db.Column(db.Integer, nullable=True)
+    quantity = db.Column(db.Integer, nullable=False, default=1)
+    exchange_product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True, index=True)
+    exchange_note = db.Column(db.Text, nullable=True)
+    original_amount = db.Column(db.Numeric(10, 2), nullable=True)
+    replacement_amount = db.Column(db.Numeric(10, 2), nullable=True)
+    difference_due = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    difference_paid_at = db.Column(db.DateTime, nullable=True)
+    replacement_stock_taken = db.Column(db.Boolean, nullable=False, default=False)
+    returned_stock_restored = db.Column(db.Boolean, nullable=False, default=False)
     reason = db.Column(db.String(40), nullable=False)
     details = db.Column(db.Text, nullable=True)
-    status = db.Column(db.String(20), nullable=False, default='Requested', index=True)
+    status = db.Column(db.String(30), nullable=False, default='Requested', index=True)
     staff_note = db.Column(db.Text, nullable=True)
     staff_note_history = db.Column(db.JSON, nullable=False, default=list)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     order = db.relationship('Order', backref='return_requests')
     user = db.relationship('User')
+    exchange_product = db.relationship('Product', foreign_keys=[exchange_product_id])
     photos = db.relationship('ReturnPhoto', backref='return_request', lazy=True,
                              cascade='all, delete-orphan')
+
+    __table_args__ = (
+        CheckConstraint('difference_due >= 0', name='ck_return_request_difference_due_non_negative'),
+    )
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault('quantity', 1)
+        kwargs.setdefault('difference_due', 0)
+        kwargs.setdefault('replacement_stock_taken', False)
+        kwargs.setdefault('returned_stock_restored', False)
+        super().__init__(**kwargs)
 
 
 class ReturnPhoto(db.Model):

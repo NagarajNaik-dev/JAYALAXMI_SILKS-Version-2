@@ -2,6 +2,7 @@
 <div class="modal fade" id="requestDeletionModal" tabindex="-1" aria-labelledby="requestDeletionModalLabel" aria-hidden="true">
   <div class="modal-dialog">
     <form method="post" action="{{ url_for('staff_request_deletion') }}" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="modal-header bg-maroon text-white">
         <h5 class="modal-title" id="requestDeletionModalLabel">
           <i class="bi bi-trash me-2"></i>Request Deletion

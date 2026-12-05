@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
+{% set cur_status = normalize_return_status(return_request.status) %}
 <div class="d-flex justify-content-between align-items-center mb-4">
-  <h2 class="text-maroon">Return Request #{{ return_request.id }}</h2>
-  <a href="{{ url_for('staff_returns') }}" class="btn btn-outline-maroon">Back to returns</a>
+  <h2 class="text-maroon">Exchange Request #{{ return_request.id }}</h2>
+  <a href="{{ url_for('staff_returns') }}" class="btn btn-outline-maroon">Back to exchange requests</a>
 </div>
 <div class="row g-4">
   <div class="col-lg-7">
@@ -15,17 +16,66 @@
         <dt class="col-sm-4">Customer</dt><dd class="col-sm-8">{{ return_request.user.name }}</dd>
         <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ return_request.user.email }}</dd>
       </dl>
-      <h6 class="text-maroon mt-4">Items</h6>
-      <ul>{% for item in return_request.order.items %}<li>{{ item.qty }}x {{ item.name }}{% if item.size %} (Size: {{ item.size }}){% endif %}</li>{% endfor %}</ul>
+      <h6 class="text-maroon mt-4">Exchanged Item &amp; Quantity</h6>
+      {% if return_request.order_line_index is not none and return_request.order_line_index < (return_request.order.items|length) %}
+        {% set target_line = return_request.order.items[return_request.order_line_index] %}
+        <p class="mb-2">
+          <strong>{{ return_request.quantity or 1 }}x {{ target_line.name }}</strong>
+          {% if target_line.size %}(Size: {{ target_line.size }}){% endif %}
+          <small class="text-muted">(out of {{ target_line.qty }} ordered)</small>
+        </p>
+      {% else %}
+        <ul>{% for item in return_request.order.items %}<li>{{ item.qty }}x {{ item.name }}{% if item.size %} (Size: {{ item.size }}){% endif %}</li>{% endfor %}</ul>
+      {% endif %}
+
+      {% if return_request.exchange_product %}
+        <h6 class="text-maroon mt-3">Requested Replacement</h6>
+        <p class="mb-1"><strong>{{ return_request.quantity or 1 }}x {{ return_request.exchange_product.name }}</strong></p>
+        {% if return_request.exchange_note %}
+          <p class="small text-muted mb-0"><strong>Customer note:</strong> {{ return_request.exchange_note }}</p>
+        {% endif %}
+      {% endif %}
     </div>
+
     <div class="card premium-card p-4">
-      <h5 class="text-maroon">Return request</h5>
+      <h5 class="text-maroon">Exchange request</h5>
       <p><strong>Reason:</strong> {{ return_request.reason }}</p>
       <p><strong>Details:</strong> {{ return_request.details or '—' }}</p>
-      <p><strong>Current status:</strong> <span class="badge bg-info text-dark">{{ return_request.status }}</span></p>
+      <p>
+        <strong>Current status:</strong> <span class="badge bg-info text-dark">{{ cur_status }}</span>
+        {% if return_request.returned_stock_restored %}
+          <span class="badge bg-success-subtle text-success border ms-1">Returned Stock Restocked</span>
+        {% endif %}
+        {% if return_request.replacement_stock_taken %}
+          <span class="badge bg-primary-subtle text-primary border ms-1">Replacement Stock Deducted</span>
+        {% endif %}
+      </p>
+
+      <div class="p-3 rounded border bg-light mb-3">
+        <div class="d-flex justify-content-between small"><span>Original paid amount:</span><strong>{{ (return_request.original_amount or 0)|float|currency }}</strong></div>
+        <div class="d-flex justify-content-between small"><span>Replacement amount:</span><strong>{{ (return_request.replacement_amount or 0)|float|currency }}</strong></div>
+        <div class="d-flex justify-content-between border-top pt-1 mt-1">
+          <span class="fw-semibold">Amount due:</span>
+          <strong class="text-maroon">{{ (return_request.difference_due or 0)|float|currency }}</strong>
+        </div>
+        {% if return_request.difference_due is not none and return_request.difference_due|float > 0 %}
+          <div class="mt-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            {% if return_request.difference_paid_at %}
+              <span class="badge bg-success">Difference paid on {{ return_request.difference_paid_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
+            {% else %}
+              <span class="badge bg-warning text-dark">Difference unpaid — required before Completed</span>
+              <form method="post" action="{{ url_for('mark_exchange_difference_paid', return_id=return_request.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-gold fw-semibold">Difference paid</button>
+              </form>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+
       <h6 class="text-maroon mt-3">Photos</h6>
       {% if return_request.photos %}
-      <div class="d-flex flex-wrap gap-3">{% for photo in return_request.photos %}<a href="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" target="_blank" rel="noopener"><img src="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" alt="Return photo {{ loop.index }}" width="120" height="120" class="rounded object-fit-cover border"></a>{% endfor %}</div>
+      <div class="d-flex flex-wrap gap-3">{% for photo in return_request.photos %}<a href="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" target="_blank" rel="noopener"><img src="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" alt="Exchange photo {{ loop.index }}" width="120" height="120" class="rounded object-fit-cover border"></a>{% endfor %}</div>
       {% else %}<p class="text-muted">No photos attached.</p>{% endif %}
     </div>
   </div>
@@ -33,10 +83,19 @@
     <div class="card premium-card p-4 mb-4">
       <h5 class="text-maroon">Update request</h5>
       <form method="post" action="{{ url_for('update_return_request', return_id=return_request.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label class="form-label" for="status">Status</label>
         <select id="status" name="status" class="form-select mb-3">
-          {% for status in ['Requested', 'Approved', 'Rejected', 'Received', 'Refunded', 'Exchanged'] %}<option value="{{ status }}" {% if return_request.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
+          {% for status in allowed_statuses %}<option value="{{ status }}" {% if cur_status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
         </select>
+        {% if cur_status in ('Approved', 'Received') and not return_request.returned_stock_restored %}
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" name="resellable" value="1" id="resellableCheck">
+          <label class="form-check-label small" for="resellableCheck">
+            Returned item is resellable (at Received: add returned quantity back to product stock)
+          </label>
+        </div>
+        {% endif %}
         <label class="form-label" for="staff-note">Add note</label>
         <textarea id="staff-note" name="staff_note" maxlength="2000" rows="4" class="form-control mb-3"></textarea>
         <button class="btn btn-maroon">Save update</button>

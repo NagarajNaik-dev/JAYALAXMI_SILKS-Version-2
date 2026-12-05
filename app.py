@@ -3,6 +3,7 @@
 # request/session/redirect/url_for for handling forms and navigation, flash for user-friendly messages.
 # models.py holds our database setup and User/Feedback models.
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, g, has_request_context, has_app_context, make_response
+from flask_wtf.csrf import CSRFProtect, CSRFError
 from models import db, User, Feedback, Order, PendingProduct, Product, ProductImage, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct, DeletionRequest, GiftTier, GiftTierItem, OrderGift
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -17,6 +18,7 @@ import uuid
 import time
 import threading
 import math
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from sqlalchemy import case, or_, null, event as sa_event
 from sqlalchemy.orm import joinedload
@@ -787,6 +789,50 @@ load_dotenv()
 # config and database files in a separate "instance" folder.
 app = Flask(__name__, instance_relative_config=True)
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024
+app.config.setdefault('TERMS_GATE_ENABLED', True)
+TERMS_VERSION = '2026-12-05'
+
+
+def _safe_terms_next_path(value):
+    if not isinstance(value, str) or not value.startswith('/') or value.startswith('//') or '\\' in value:
+        return url_for('home')
+    parsed = urlsplit(value)
+    if parsed.scheme or parsed.netloc or any(ord(char) < 32 for char in value):
+        return url_for('home')
+    return value
+
+
+@app.before_request
+def enforce_terms_acceptance():
+    if not app.config.get('TERMS_GATE_ENABLED', True):
+        return None
+
+    path = request.path
+    if (
+        request.endpoint == 'static'
+        or path in ('/terms', '/terms/accept', '/healthz')
+        or path.startswith('/media/')
+    ):
+        return None
+
+    if session.get('terms_version') == TERMS_VERSION:
+        return None
+
+    if request.endpoint == 'auth_google_callback':
+        return redirect(url_for('terms_accept', next=url_for('auth_google')))
+
+    is_chat_request = path.rstrip('/').lower() == '/chat' or path.lower().startswith('/chat/')
+    wants_json = (
+        request.is_json
+        or request.accept_mimetypes['application/json'] > request.accept_mimetypes['text/html']
+    )
+    if is_chat_request or wants_json:
+        return jsonify({'error': 'Accept the Terms & Conditions before continuing.'}), 403
+    if request.method != 'GET':
+        return 'Accept the Terms & Conditions before continuing.', 403
+
+    next_path = request.full_path[:-1] if request.full_path.endswith('?') else request.full_path
+    return redirect(url_for('terms_accept', next=next_path))
 
 @app.errorhandler(413)
 def request_entity_too_large(error):
@@ -794,15 +840,31 @@ def request_entity_too_large(error):
     return redirect(request.referrer or url_for('home')) if request.method == 'POST' and not app.config.get('TESTING') else ("Uploaded file exceeds 5 MB limit.", 413)
 RETURN_WINDOW_DAYS = 7
 RETURN_REASONS = ['wrong size', 'defective/damaged', 'not as described', 'wrong item', 'other']
-RETURN_STATUSES = ['Requested', 'Approved', 'Rejected', 'Received', 'Refunded', 'Exchanged']
+RETURN_STATUSES = [
+    'Requested', 'Approved', 'Rejected', 'Received',
+    'Replacement Dispatched', 'Completed'
+]
 RETURN_STATUS_TRANSITIONS = {
     'Requested': {'Requested', 'Approved', 'Rejected'},
-    'Approved': {'Approved', 'Received', 'Rejected'},
-    'Received': {'Received', 'Refunded', 'Exchanged'},
+    'Approved': {'Approved', 'Received'},
+    'Received': {'Received', 'Replacement Dispatched'},
+    'Replacement Dispatched': {'Replacement Dispatched', 'Completed'},
     'Rejected': {'Rejected'},
-    'Refunded': {'Refunded'},
-    'Exchanged': {'Exchanged'},
+    'Completed': {'Completed'},
 }
+LEGACY_RETURN_STATUS_MAP = {'Refunded': 'Completed', 'Exchanged': 'Completed'}
+
+def normalize_return_status(status):
+    return LEGACY_RETURN_STATUS_MAP.get(status, status)
+
+def map_legacy_return_statuses():
+    """Map legacy 'Refunded' / 'Exchanged' ReturnRequest rows to 'Completed'."""
+    updated = ReturnRequest.query.filter(
+        ReturnRequest.status.in_(list(LEGACY_RETURN_STATUS_MAP.keys()))
+    ).update({ReturnRequest.status: 'Completed'}, synchronize_session=False)
+    if updated:
+        db.session.commit()
+    return updated
 RETURN_PHOTO_MAX_BYTES = 5 * 1024 * 1024
 RETURN_PHOTO_MAX_COUNT = 3
 RETURN_PHOTO_CONTENT_TYPES = {'image/png', 'image/jpeg', 'image/webp'}
@@ -812,9 +874,47 @@ RETURN_PHOTO_FORMATS = {'PNG', 'JPEG', 'WEBP'}
 # Ensures url_for(..., _external=True) generates https:// when behind a TLS-terminating proxy.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
-# --- SECURE SECRET KEY ---
-# Looks for a strong random key on Vercel, falls back to a development string locally
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev_fallback_key_only_unsecure')
+# --- SECURE SECRET KEY, SESSION COOKIES, & CSRF PROTECTION ---
+is_debug_mode = os.environ.get("FLASK_DEBUG", "false").strip().lower() in ("true", "1")
+secret_key = os.environ.get("SECRET_KEY", "").strip()
+if not secret_key:
+    if is_debug_mode:
+        secret_key = "dev_fallback_key_only_unsecure"
+    else:
+        raise RuntimeError(
+            "SECRET_KEY environment variable is required when running outside debug mode (FLASK_DEBUG=true)."
+        )
+app.config['SECRET_KEY'] = secret_key
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = not is_debug_mode
+app.config['PERMANENT_SESSION_LIFETIME'] = datetime.timedelta(days=7)
+
+csrf = CSRFProtect(app)
+
+@app.errorhandler(CSRFError)
+def handle_csrf_error(e):
+    is_json_req = (
+        request.is_json
+        or request.path.startswith('/exchange/quote')
+        or request.path.startswith('/staff/api/')
+        or (request.accept_mimetypes['application/json'] > request.accept_mimetypes['text/html'])
+    )
+    if is_json_req:
+        return jsonify({"error": "Invalid or missing CSRF token. Please refresh and try again."}), 400
+    flash("Your form session expired or the security token was invalid. Please try again.", "warning")
+    return redirect(request.referrer or url_for('home'))
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    forwarded_proto = request.headers.get('X-Forwarded-Proto', '').split(',')[0].strip().lower()
+    if request.is_secure or forwarded_proto == 'https':
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=15552000')
+    return response
 
 # --- DATABASE CONFIGURATION ---
 # Toggle between Supabase (Postgres) and local SQLite via USE_SUPABASE env var.
@@ -1168,10 +1268,26 @@ def format_price_filter(value):
     except (ValueError, TypeError):
         return str(value)
 
+
+@app.context_processor
+def inject_terms_context():
+    terms_gate_enabled = app.config.get('TERMS_GATE_ENABLED', True)
+    return {
+        'terms_version': TERMS_VERSION,
+        'terms_accepted': (
+            not terms_gate_enabled
+            or session.get('terms_version') == TERMS_VERSION
+        ),
+    }
+
+
 # Synchronize session state with the database on every request
 # This ensures role changes (promotions/demotions) take effect immediately
 @app.before_request
 def sync_user_session():
+    if request.endpoint == 'healthz':
+        return None
+
     user_id = session.get('user_id')
     if user_id:
         user = User.query.get(user_id)
@@ -1180,6 +1296,47 @@ def sync_user_session():
             session['user_name'] = user.name
         else:
             session.clear()
+
+
+@app.route('/terms')
+def terms():
+    return render_template('terms.html')
+
+
+@app.route('/terms/accept', methods=['GET', 'POST'])
+def terms_accept():
+    next_path = request.values.get('next', '/')
+
+    if request.method == 'POST':
+        if request.form.get('action') == 'decline':
+            session.pop('terms_version', None)
+            return render_template(
+                'terms_accept.html',
+                next_path=next_path,
+                declined=True,
+            )
+
+        if request.form.get('accept_terms') != 'yes':
+            return render_template(
+                'terms_accept.html',
+                next_path=next_path,
+                error='Please accept the Terms & Conditions to continue.',
+            ), 400
+
+        session['terms_version'] = TERMS_VERSION
+        session.permanent = True
+        return redirect(_safe_terms_next_path(next_path))
+
+    return render_template(
+        'terms_accept.html',
+        next_path=next_path,
+        declined=False,
+    )
+
+
+@app.route('/healthz')
+def healthz():
+    return 'ok'
 
 
 
@@ -1277,11 +1434,115 @@ def return_eligibility(order):
     delivered_ist = to_ist(delivered_at)
     return now_ist() <= delivered_ist + datetime.timedelta(days=RETURN_WINDOW_DAYS)
 
-def active_return_request(order_id):
-    return ReturnRequest.query.filter(
+def active_return_request(order_id, line_index=None):
+    active_list = ReturnRequest.query.filter(
         ReturnRequest.order_id == order_id,
         ReturnRequest.status != 'Rejected'
-    ).order_by(ReturnRequest.created_at.desc()).first()
+    ).order_by(ReturnRequest.created_at.desc()).all()
+    if line_index is None:
+        return active_list[0] if active_list else None
+    for rr in active_list:
+        if rr.order_line_index == line_index or rr.order_line_index is None:
+            return rr
+    return None
+
+def eligible_exchange_line_indices(order):
+    """Return 0-based indices of order.items eligible for a new exchange request."""
+    if not order or not return_eligibility(order):
+        return []
+    items = list(order.items or [])
+    if not items:
+        return []
+    active_list = ReturnRequest.query.filter(
+        ReturnRequest.order_id == order.id,
+        ReturnRequest.status != 'Rejected'
+    ).all()
+    if any(rr.order_line_index is None for rr in active_list):
+        return []
+    blocked = {rr.order_line_index for rr in active_list if rr.order_line_index is not None}
+    return [idx for idx in range(len(items)) if idx not in blocked]
+
+def calculate_exchange_amounts(order, line_index, quantity, replacement_product):
+    """
+    Single server-side price & difference calculation for a product exchange.
+    Uses unit_price_paid from the order-line snapshot and live effective_price(replacement)
+    (never applying multi-item discounts to replacements).
+    """
+    items = list(order.items or [])
+    if line_index < 0 or line_index >= len(items):
+        raise ValueError("Selected order item does not exist.")
+    line = items[line_index]
+    line_qty = max(1, int(line.get('qty', 1)))
+    qty_int = int(quantity)
+    if qty_int < 1 or qty_int > line_qty:
+        raise ValueError(f"Quantity must be between 1 and {line_qty}.")
+
+    snap = get_order_item_snapshot(line)
+    unit_paid = Decimal(str(snap['unit_price_paid']))
+    original_amount = (unit_paid * Decimal(qty_int)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    eff = effective_price(replacement_product)
+    replacement_unit = Decimal(str(eff.final_price))
+    replacement_amount = (replacement_unit * Decimal(qty_int)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    orig_pid = line.get('id')
+    is_same_product = (
+        orig_pid is not None
+        and replacement_product is not None
+        and int(orig_pid) == int(replacement_product.id)
+    )
+    if is_same_product:
+        difference_due = Decimal('0.00')
+    else:
+        difference_due = max(Decimal('0.00'), replacement_amount - original_amount).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP
+        )
+    is_cheaper = (not is_same_product) and (replacement_amount < original_amount)
+    return {
+        'original_amount': original_amount,
+        'replacement_amount': replacement_amount,
+        'difference_due': difference_due,
+        'is_same_product': is_same_product,
+        'is_cheaper': is_cheaper,
+        'original_unit_price': float(unit_paid),
+        'replacement_unit_price': int(eff.final_price),
+    }
+
+def validate_exchange_eligibility(order, user_id, line_index, quantity, replacement_product_id):
+    """
+    Validate all server-side eligibility rules for an exchange request.
+    Returns (error_code, error_message, line_dict, replacement_product).
+    """
+    if not order:
+        return 404, "Order not found.", None, None
+    if order.user_id != user_id:
+        return 403, "You are not authorized to access this order.", None, None
+    if order.status != 'Delivered' or not return_eligibility(order):
+        return 400, "This order is not eligible for an exchange.", None, None
+
+    items = list(order.items or [])
+    if line_index is None or line_index < 0 or line_index >= len(items):
+        return 400, "Selected order line was not found.", None, None
+
+    if active_return_request(order.id, line_index=line_index):
+        return 400, "This order item already has an active exchange request.", None, None
+
+    line = items[line_index]
+    line_qty = max(1, int(line.get('qty', 1)))
+    if quantity is None or quantity < 1 or quantity > line_qty:
+        return 400, f"Quantity must be between 1 and {line_qty}.", None, None
+
+    if replacement_product_id is None:
+        return 400, "Please choose a valid replacement product.", None, None
+
+    replacement = Product.query.get(replacement_product_id)
+    if not replacement or not replacement.is_active:
+        return 400, "Selected replacement product is not available.", None, None
+
+    if replacement.stock is not None and replacement.stock < quantity:
+        return 400, f"Selected replacement product does not have enough stock ({replacement.stock} available).", None, None
+
+    return None, None, line, replacement
 
 def process_return_photo(upload):
     return process_uploaded_image(upload, max_dim=1200, output_format='JPEG', quality=85, require_ext=False)
@@ -1406,6 +1667,7 @@ def auth_google_callback():
         db.session.commit()
 
     # Save user session
+    session.permanent = True
     session['user_id'] = user.id
     session['user_name'] = user.name
     session['user_role'] = user.role
@@ -1421,9 +1683,12 @@ def login():
     return render_template("login.html")
 
 # Logout: clears session and returns to home.
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
 def logout():
+    terms_version = session.get('terms_version')
     session.clear()
+    if terms_version:
+        session['terms_version'] = terms_version
     flash("Logged out successfully.", "info")
     return redirect(url_for('home'))
 
@@ -1514,7 +1779,7 @@ def submit_product_review(pid):
     return redirect(url_for('product_detail', pid=product.id))
 
 # Add product to cart by ID.
-@app.route('/add_to_cart/<int:pid>', methods=['GET', 'POST'])
+@app.route('/add_to_cart/<int:pid>', methods=['POST'])
 def add_to_cart(pid):
     # Require login
     if 'user_id' not in session:
@@ -1530,7 +1795,7 @@ def add_to_cart(pid):
         flash(f"Sorry, '{product.name}' is currently out of stock.", "warning")
         return redirect(url_for('product_detail', pid=pid))
 
-    size = request.args.get('size') or request.form.get('size')
+    size = request.form.get('size')
     
     needs_sizing = True
     if product.brand == 'Sarees' or product.category.lower() == 'watches':
@@ -1617,20 +1882,6 @@ def view_cart():
         recommended_products=recommended_products,
         ratings=ratings
     )
-# Remove an item from cart.
-@app.route('/remove_item/<int:pid>')
-def remove_item(pid):
-    cart = session.get('cart', [])
-    target_size = request.args.get('size')
-    if target_size is not None:
-        cart = [item for item in cart if not (item['id'] == pid and item.get('size') == target_size)]
-    else:
-        cart = [item for item in cart if item['id'] != pid]
-    pricing = calculate_cart_pricing(cart)
-    session['cart'] = pricing['items']
-    flash("Item removed.", "info")
-    return redirect(url_for('view_cart'))
-
 # Update quantity of a cart item.
 @app.route('/update_qty/<int:pid>', methods=['POST'])
 def update_qty(pid):
@@ -2076,25 +2327,103 @@ def my_orders():
     if 'user_id' not in session:
         flash("Please log in to view orders.", "warning")
         return redirect(url_for('login'))
-    orders = Order.query.options(joinedload(Order.gifts)).filter_by(user_id=session['user_id']).order_by(Order.id.desc()).all()
-    return_requests = {order.id: active_return_request(order.id) for order in orders}
-    latest_return_requests = {
-        order.id: ReturnRequest.query.filter_by(order_id=order.id).order_by(
-            ReturnRequest.created_at.desc()
-        ).first()
-        for order in orders
-    }
-    return_photos = {
-        order.id: [
-            photo for return_request in order.return_requests
-            for photo in return_request.photos
-        ]
-        for order in orders
-    }
-    return render_template(
-        "my_orders.html", orders=orders, return_requests=return_requests,
-        latest_return_requests=latest_return_requests, return_photos=return_photos
+    orders = (
+        Order.query
+        .options(
+            joinedload(Order.gifts),
+            joinedload(Order.return_requests).joinedload(ReturnRequest.exchange_product),
+            joinedload(Order.return_requests).joinedload(ReturnRequest.photos),
+        )
+        .filter_by(user_id=session['user_id'])
+        .order_by(Order.id.desc())
+        .all()
     )
+    eligible_lines_by_order = {order.id: eligible_exchange_line_indices(order) for order in orders}
+    requests_by_order = {}
+    return_requests = {}
+    latest_return_requests = {}
+    return_photos = {}
+    for order in orders:
+        sorted_reqs = sorted(
+            order.return_requests,
+            key=lambda rr: (rr.created_at or datetime.datetime.min, rr.id),
+            reverse=True,
+        )
+        requests_by_order[order.id] = sorted_reqs
+        return_requests[order.id] = next((rr for rr in sorted_reqs if rr.status != 'Rejected'), None)
+        latest_return_requests[order.id] = sorted_reqs[0] if sorted_reqs else None
+        return_photos[order.id] = [photo for rr in order.return_requests for photo in rr.photos]
+
+    exchange_products = (
+        Product.query
+        .filter(
+            Product.is_active.is_(True),
+            or_(Product.stock.is_(None), Product.stock >= 1),
+        )
+        .order_by(Product.name.asc())
+        .all()
+    )
+    exchange_product_choices = [
+        {
+            "id": p.id,
+            "name": p.name,
+            "category": p.category,
+            "brand": p.brand,
+            "price": effective_price(p).final_price,
+            "stock": p.stock,
+        }
+        for p in exchange_products
+    ]
+    return render_template(
+        "my_orders.html",
+        orders=orders,
+        return_requests=return_requests,
+        latest_return_requests=latest_return_requests,
+        return_photos=return_photos,
+        eligible_lines_by_order=eligible_lines_by_order,
+        requests_by_order=requests_by_order,
+        exchange_product_choices=exchange_product_choices,
+        normalize_return_status=normalize_return_status,
+    )
+
+@app.route('/exchange/quote')
+def exchange_quote():
+    if 'user_id' not in session:
+        return jsonify({"error": "Authentication required."}), 401
+    order_id = request.args.get('order_id', type=int)
+    line_index = request.args.get('line_index', type=int)
+    qty_raw = request.args.get('quantity', '1')
+    try:
+        quantity = int(qty_raw)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Quantity must be a whole number."}), 400
+
+    order = Order.query.get(order_id) if order_id is not None else None
+    if not order:
+        return jsonify({"error": "Order not found."}), 404
+
+    replacement_mode = request.args.get('replacement_mode', '').strip().lower()
+    rep_id = request.args.get('replacement_product_id', type=int) or request.args.get('exchange_product_id', type=int)
+    if replacement_mode == 'same' and line_index is not None and 0 <= line_index < len(order.items or []):
+        rep_id = (order.items or [])[line_index].get('id')
+
+    err_code, err_msg, line, replacement = validate_exchange_eligibility(
+        order, session['user_id'], line_index, quantity, rep_id
+    )
+    if err_code:
+        return jsonify({"error": err_msg}), err_code
+
+    quote = calculate_exchange_amounts(order, line_index, quantity, replacement)
+    return jsonify({
+        "original_amount": float(quote['original_amount']),
+        "replacement_amount": float(quote['replacement_amount']),
+        "difference_due": float(quote['difference_due']),
+        "is_same_product": quote['is_same_product'],
+        "is_cheaper": quote['is_cheaper'],
+        "requires_acknowledgement": quote['is_cheaper'],
+        "replacement_name": replacement.name,
+        "replacement_stock": replacement.stock,
+    })
 
 @app.route('/orders/<int:order_id>/return', methods=['POST'])
 def create_return_request(order_id):
@@ -2103,36 +2432,104 @@ def create_return_request(order_id):
     order = Order.query.get_or_404(order_id)
     if order.user_id != session['user_id']:
         return render_template('admin_403.html'), 403
-    if not return_eligibility(order):
-        flash("This order is not eligible for a return.", "danger")
-        return redirect(url_for('my_orders'))
-    if active_return_request(order.id):
-        flash("This order already has an active return request.", "warning")
-        return redirect(url_for('my_orders'))
+
+    items = list(order.items or [])
+    raw_line_idx = request.form.get('order_line_index')
+    if raw_line_idx is None or str(raw_line_idx).strip() == '':
+        line_index = 0 if len(items) == 1 else None
+    else:
+        try:
+            line_index = int(raw_line_idx)
+        except (TypeError, ValueError):
+            line_index = None
+
+    raw_qty = request.form.get('quantity')
+    if raw_qty is None or str(raw_qty).strip() == '':
+        quantity = 1
+    else:
+        try:
+            quantity = int(raw_qty)
+        except (TypeError, ValueError):
+            quantity = None
+
     reason = request.form.get('reason', '').strip()
+    if reason not in RETURN_REASONS:
+        flash("Please select a valid exchange reason.", "warning")
+        return redirect(url_for('my_orders'))
+
+    replacement_mode = request.form.get('replacement_mode', '').strip().lower()
+    raw_rep_id = request.form.get('exchange_product_id') or request.form.get('replacement_product_id')
+    if raw_rep_id is not None and str(raw_rep_id).strip() != '':
+        try:
+            explicit_rep_id = int(raw_rep_id)
+        except (TypeError, ValueError):
+            flash("Please choose a valid replacement product.", "warning")
+            return redirect(url_for('my_orders'))
+    else:
+        explicit_rep_id = None
+
+    if replacement_mode == 'same':
+        rep_id = items[line_index].get('id') if (line_index is not None and 0 <= line_index < len(items)) else None
+    elif replacement_mode == 'other':
+        rep_id = explicit_rep_id
+    elif explicit_rep_id is not None:
+        rep_id = explicit_rep_id
+    else:
+        # Default replacement for damaged/defective/wrong item or minimal single-item submission is the same product
+        rep_id = items[line_index].get('id') if (line_index is not None and 0 <= line_index < len(items)) else None
+
+    err_code, err_msg, line, replacement = validate_exchange_eligibility(
+        order, session['user_id'], line_index, quantity, rep_id
+    )
+    if err_code:
+        flash(err_msg, "danger" if err_code == 403 or "not eligible" in err_msg.lower() else "warning")
+        return redirect(url_for('my_orders'))
+
     details = request.form.get('details', '').strip()
+    exchange_note = request.form.get('exchange_note', '').strip()
+    if len(details) > 1000:
+        flash("Exchange details must be 1000 characters or fewer.", "warning")
+        return redirect(url_for('my_orders'))
+    if len(exchange_note) > 1000:
+        flash("Exchange notes must be 1000 characters or fewer.", "warning")
+        return redirect(url_for('my_orders'))
+
     photos = [photo for photo in request.files.getlist('photos') if photo and photo.filename]
     if len(photos) > RETURN_PHOTO_MAX_COUNT:
         flash("You can attach up to 3 photos.", "warning")
         return redirect(url_for('my_orders'))
     if reason in ('defective/damaged', 'wrong item') and not photos:
-        flash("At least one photo is required for defective/damaged or wrong item returns.", "warning")
+        flash("At least one photo is required for defective/damaged or wrong item exchanges.", "warning")
         return redirect(url_for('my_orders'))
-    if reason not in RETURN_REASONS:
-        flash("Please select a valid return reason.", "warning")
-        return redirect(url_for('my_orders'))
-    if len(details) > 1000:
-        flash("Return details must be 1000 characters or fewer.", "warning")
-        return redirect(url_for('my_orders'))
+
+    # Server recomputes all amounts independently; browser-submitted amounts are ignored
+    amounts = calculate_exchange_amounts(order, line_index, quantity, replacement)
+    if amounts['is_cheaper']:
+        ack = request.form.get('no_refund_acknowledged', '').strip().lower()
+        if ack not in ('1', 'true', 'yes', 'on'):
+            flash("Please tick the acknowledgement confirming that the price difference is NOT refunded.", "warning")
+            return redirect(url_for('my_orders'))
+
     processed_photos = []
     try:
         processed_photos = [process_return_photo(photo) for photo in photos]
     except ValueError as exc:
         flash(str(exc), "warning")
         return redirect(url_for('my_orders'))
+
     return_request = ReturnRequest(
-        order_id=order.id, user_id=session['user_id'],
-        reason=reason, details=details or None
+        order_id=order.id,
+        user_id=session['user_id'],
+        order_line_index=line_index,
+        quantity=quantity,
+        exchange_product_id=replacement.id,
+        exchange_note=exchange_note or None,
+        original_amount=amounts['original_amount'],
+        replacement_amount=amounts['replacement_amount'],
+        difference_due=amounts['difference_due'],
+        reason=reason,
+        details=details or None,
+        status='Requested',
     )
     db.session.add(return_request)
     db.session.flush()
@@ -2144,7 +2541,7 @@ def create_return_request(order_id):
             byte_size=len(data)
         ))
     db.session.commit()
-    flash("Your return request has been submitted.", "success")
+    flash("Your exchange request has been submitted.", "success")
     return redirect(url_for('my_orders'))
 
 @app.route('/returns/<int:return_id>/photos/<int:photo_id>')
@@ -3076,6 +3473,8 @@ def staff_returns():
     ).all()
     return render_template(
         'staff_returns.html', returns=returns, statuses=RETURN_STATUSES,
+        transitions=RETURN_STATUS_TRANSITIONS,
+        normalize_return_status=normalize_return_status,
         requested_count=ReturnRequest.query.filter_by(status='Requested').count(),
         now=datetime.datetime.utcnow()
     )
@@ -3084,11 +3483,43 @@ def staff_returns():
 @staff_required
 def staff_return_detail(return_id):
     return_request = ReturnRequest.query.get_or_404(return_id)
+    current_status = normalize_return_status(return_request.status)
+    allowed_set = RETURN_STATUS_TRANSITIONS.get(current_status, {current_status})
+    allowed_statuses = [s for s in RETURN_STATUSES if s in allowed_set]
     return render_template(
         'staff_return_detail.html',
         return_request=return_request,
+        statuses=RETURN_STATUSES,
+        allowed_statuses=allowed_statuses,
+        normalize_return_status=normalize_return_status,
         now=datetime.datetime.utcnow()
     )
+
+@app.route('/staff/returns/<int:return_id>/difference-paid', methods=['POST'])
+@staff_required
+def mark_exchange_difference_paid(return_id):
+    return_request = ReturnRequest.query.get_or_404(return_id)
+    due = float(return_request.difference_due or 0)
+    if due <= 0:
+        flash("No price difference is due on this exchange request.", "info")
+        return redirect(url_for('staff_return_detail', return_id=return_request.id))
+    if return_request.difference_paid_at is None:
+        now_utc = datetime.datetime.utcnow()
+        return_request.difference_paid_at = now_utc
+        note_history = list(return_request.staff_note_history or [])
+        note_history.append({
+            'note': f"Recorded difference paid ({currency_filter(due)}).",
+            'status': normalize_return_status(return_request.status),
+            'updated_by': session.get('user_name', 'Staff'),
+            'timestamp': now_utc.strftime('%Y-%m-%d %H:%M:%S UTC')
+        })
+        return_request.staff_note_history = note_history
+        return_request.updated_at = now_utc
+        db.session.commit()
+        flash("Price difference payment recorded.", "success")
+    else:
+        flash("Price difference was already marked as paid.", "info")
+    return redirect(url_for('staff_return_detail', return_id=return_request.id))
 
 @app.route('/staff/returns/<int:return_id>', methods=['POST'])
 @staff_required
@@ -3096,30 +3527,117 @@ def update_return_request(return_id):
     return_request = ReturnRequest.query.get_or_404(return_id)
     new_status = request.form.get('status', '').strip()
     staff_note = request.form.get('staff_note', '').strip()
+    resellable = request.form.get('resellable', '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+    ref = request.referrer or ''
+    redirect_target = (
+        url_for('staff_return_detail', return_id=return_request.id)
+        if f'/staff/returns/{return_id}' in ref
+        else url_for('staff_returns')
+    )
+
     if new_status not in RETURN_STATUSES:
-        flash("Invalid return status.", "danger")
-        return redirect(url_for('staff_returns'))
-    if new_status not in RETURN_STATUS_TRANSITIONS.get(return_request.status, set()):
-        flash("Return requests can only move forward through the workflow.", "warning")
-        return redirect(url_for('staff_returns'))
+        flash("Invalid exchange request status.", "danger")
+        return redirect(redirect_target)
+    current_status = normalize_return_status(return_request.status)
+    if new_status not in RETURN_STATUS_TRANSITIONS.get(current_status, set()):
+        flash("Exchange requests can only move forward through the workflow.", "warning")
+        return redirect(redirect_target)
     if len(staff_note) > 2000:
         flash("Staff notes must be 2000 characters or fewer.", "warning")
-        return redirect(url_for('staff_returns'))
+        return redirect(redirect_target)
+
+    if new_status == 'Completed':
+        due = float(return_request.difference_due or 0)
+        if due > 0 and return_request.difference_paid_at is None:
+            flash("Cannot mark Completed while price difference is unpaid. Record 'Difference paid' first.", "warning")
+            return redirect(redirect_target)
+
+    # Atomic replacement stock decrement when moving to Replacement Dispatched
+    if new_status == 'Replacement Dispatched' and current_status != 'Replacement Dispatched':
+        claimed = (
+            db.session.query(ReturnRequest)
+            .filter(
+                ReturnRequest.id == return_request.id,
+                ReturnRequest.status == current_status,
+                ReturnRequest.replacement_stock_taken.is_(False),
+            )
+            .update({ReturnRequest.replacement_stock_taken: True}, synchronize_session=False)
+        )
+        if claimed != 1:
+            db.session.rollback()
+            flash("This exchange request was already dispatched or updated.", "warning")
+            return redirect(redirect_target)
+
+        rep_pid = return_request.exchange_product_id
+        qty = max(1, int(return_request.quantity or 1))
+        if rep_pid is not None:
+            rep_prod = db.session.get(Product, rep_pid)
+            if not rep_prod or not rep_prod.is_active:
+                db.session.rollback()
+                flash("Cannot dispatch replacement: replacement product is inactive or unavailable.", "danger")
+                return redirect(redirect_target)
+            if rep_prod.stock is not None:
+                prod_updated = (
+                    db.session.query(Product)
+                    .filter(
+                        Product.id == rep_pid,
+                        Product.is_active.is_(True),
+                        Product.stock.isnot(None),
+                        Product.stock >= qty,
+                    )
+                    .update({Product.stock: Product.stock - qty}, synchronize_session=False)
+                )
+                if prod_updated != 1:
+                    db.session.rollback()
+                    flash(
+                        f"Cannot dispatch replacement: '{rep_prod.name}' is out of stock ({rep_prod.stock or 0} available, {qty} needed).",
+                        "danger",
+                    )
+                    return redirect(redirect_target)
+        return_request.replacement_stock_taken = True
+
+    # Optional resellable restock when status is Received and checkbox is ticked (at most once)
+    if new_status == 'Received' and resellable:
+        orig_pid = None
+        order_items = list(return_request.order.items or [])
+        if return_request.order_line_index is not None and 0 <= return_request.order_line_index < len(order_items):
+            orig_pid = order_items[return_request.order_line_index].get('id')
+        elif len(order_items) == 1:
+            orig_pid = order_items[0].get('id')
+        qty = max(1, int(return_request.quantity or 1))
+        restored_claim = (
+            db.session.query(ReturnRequest)
+            .filter(
+                ReturnRequest.id == return_request.id,
+                ReturnRequest.returned_stock_restored.is_(False),
+            )
+            .update({ReturnRequest.returned_stock_restored: True}, synchronize_session=False)
+        )
+        if restored_claim == 1:
+            if orig_pid is not None:
+                db.session.query(Product).filter(
+                    Product.id == int(orig_pid),
+                    Product.stock.isnot(None),
+                ).update({Product.stock: Product.stock + qty}, synchronize_session=False)
+            return_request.returned_stock_restored = True
+
+    now_utc = datetime.datetime.utcnow()
     return_request.status = new_status
-    return_request.staff_note = staff_note or None
     note_history = list(return_request.staff_note_history or [])
     if staff_note:
+        return_request.staff_note = staff_note
         note_history.append({
             'note': staff_note,
             'status': new_status,
             'updated_by': session.get('user_name', 'Staff'),
-            'timestamp': datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')
+            'timestamp': now_utc.strftime('%Y-%m-%d %H:%M:%S UTC')
         })
     return_request.staff_note_history = note_history
-    return_request.updated_at = datetime.datetime.utcnow()
+    return_request.updated_at = now_utc
     db.session.commit()
-    flash(f"Return request #{return_request.id} updated.", "success")
-    return redirect(url_for('staff_returns'))
+    flash(f"Exchange request #{return_request.id} updated.", "success")
+    return redirect(redirect_target)
 
 @app.route('/staff/feedback')
 @staff_required
@@ -3558,6 +4076,10 @@ with app.app_context():
             if 'status' not in cols:
                 db.session.execute(db.text("ALTER TABLE feedback ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'Unread'"))
                 db.session.commit()
+        if 'return_request' in inspector.get_table_names():
+            rr_cols = {c['name'] for c in inspector.get_columns('return_request')}
+            if {'status'}.issubset(rr_cols):
+                map_legacy_return_statuses()
     except Exception as e:
         app.logger.warning(
             f"Warning: db.create_all() encountered an error during startup: {e}. "

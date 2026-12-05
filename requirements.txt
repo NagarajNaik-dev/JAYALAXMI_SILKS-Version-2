@@ -1,5 +1,6 @@
 # Core Web Framework & WSGI
 Flask==3.0.0
+Flask-WTF==1.3.0
 Werkzeug==3.0.1
 gunicorn==21.2.0
 

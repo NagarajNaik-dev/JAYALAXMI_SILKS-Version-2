@@ -38,9 +38,11 @@
               <td>
                 <div class="d-flex gap-2">
                   <form method="post" action="{{ url_for('update_approval', pid=item.id, action='approve') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-check-circle"></i> Approve</button>
                   </form>
                   <form method="post" action="{{ url_for('update_approval', pid=item.id, action='reject') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-x-circle"></i> Reject</button>
                   </form>
                 </div>
@@ -96,11 +98,13 @@
               <td class="text-end text-nowrap">
                 <form method="post" action="{{ url_for('handle_deletion_request', req_id=req.id, action='approve') }}" class="d-inline"
                       onsubmit="return confirm('Approve and permanently delete {{ req.target_name|e }}?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button type="submit" class="btn btn-sm btn-danger">
                     <i class="bi bi-check-circle me-1"></i>Approve &amp; Delete
                   </button>
                 </form>
                 <form method="post" action="{{ url_for('handle_deletion_request', req_id=req.id, action='reject') }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button type="submit" class="btn btn-sm btn-outline-secondary">
                     <i class="bi bi-x-circle me-1"></i>Reject
                   </button>

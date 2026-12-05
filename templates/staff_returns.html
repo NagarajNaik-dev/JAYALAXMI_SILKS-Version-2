@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
-  <h2 class="text-maroon">Return Requests{% if requested_count %} <span class="badge bg-gold text-dark">{{ requested_count }}</span>{% endif %}</h2>
+  <h2 class="text-maroon">Exchange Requests{% if requested_count %} <span class="badge bg-gold text-dark">{{ requested_count }}</span>{% endif %}</h2>
   <a href="{{ url_for('staff_dashboard') }}" class="btn btn-outline-maroon">Staff Dashboard</a>
 </div>
 <form class="card p-3 mb-4" method="get">
@@ -13,22 +13,55 @@
 </form>
 <div class="card premium-card p-3 table-responsive">
   <table class="table align-middle">
-    <thead class="table-maroon"><tr><th>Request</th><th>Order</th><th>Customer</th><th>Reason</th><th>Created</th><th>Update</th></tr></thead>
+    <thead class="table-maroon"><tr><th>Request</th><th>Order &amp; Item</th><th>Customer</th><th>Reason &amp; Due</th><th>Created</th><th>Quick Update</th></tr></thead>
     <tbody>
       {% for item in returns %}
-      <tr class="{% if item.status == 'Requested' and item.created_at and (now - item.created_at).total_seconds() > 172800 %}table-warning{% endif %}">
-        <td>#{{ item.id }}<br><span class="badge bg-info text-dark">{{ item.status }}</span></td>
-        <td><a href="{{ url_for('staff_return_detail', return_id=item.id) }}">#{{ item.order_id }}</a><br><small>{{ item.order.created_at.strftime('%Y-%m-%d %H:%M') }}</small></td>
-        <td>{{ item.user.name }}<br><small>{{ item.user.email }}</small></td>
-        <td>{{ item.reason }}{% if item.details %}<br><small>{{ item.details }}</small>{% endif %}<br><a href="{{ url_for('staff_return_detail', return_id=item.id) }}">View details</a></td>
-        <td>{{ item.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+      {% set cur_status = normalize_return_status(item.status) %}
+      {% set is_overdue = (cur_status not in ('Completed', 'Rejected')) and item.created_at and (now - item.created_at).total_seconds() > 172800 %}
+      {% set row_transitions = transitions.get(cur_status, [cur_status]) %}
+      <tr class="{% if is_overdue %}table-warning{% endif %}">
+        <td>
+          #{{ item.id }}<br>
+          <span class="badge bg-info text-dark">{{ cur_status }}</span>
+          {% if is_overdue %}<br><span class="badge bg-danger mt-1">Waiting 48h+</span>{% endif %}
+        </td>
+        <td>
+          <a href="{{ url_for('staff_return_detail', return_id=item.id) }}" class="fw-semibold">#{{ item.order_id }}</a><br>
+          <small class="text-muted">{{ item.order.created_at.strftime('%Y-%m-%d %H:%M') }}</small>
+          {% if item.order_line_index is not none and item.order_line_index < (item.order.items|length) %}
+            <div class="small mt-1">{{ item.quantity or 1 }}x {{ item.order.items[item.order_line_index].name }}</div>
+          {% endif %}
+          {% if item.exchange_product %}
+            <div class="small text-maroon">&rarr; {{ item.exchange_product.name }}</div>
+          {% endif %}
+        </td>
+        <td>{{ item.user.name }}<br><small class="text-muted">{{ item.user.email }}</small></td>
+        <td>
+          <strong>{{ item.reason }}</strong>
+          {% if item.details %}<br><small>{{ item.details }}</small>{% endif %}
+          {% if item.difference_due is not none and item.difference_due|float > 0 %}
+            <div class="small mt-1">
+              Due: <strong class="text-maroon">{{ item.difference_due|float|currency }}</strong>
+              {% if item.difference_paid_at %}<span class="badge bg-success ms-1">Paid</span>{% else %}<span class="badge bg-warning text-dark ms-1">Unpaid</span>{% endif %}
+            </div>
+          {% endif %}
+          <br><a href="{{ url_for('staff_return_detail', return_id=item.id) }}">View details</a>
+        </td>
+        <td>{{ item.created_at.strftime('%Y-%m-%d %H:%M') if item.created_at else '—' }}</td>
         <td><form method="post" action="{{ url_for('update_return_request', return_id=item.id) }}">
-          <select name="status" class="form-select form-select-sm mb-1">{% for status in statuses %}<option value="{{ status }}" {% if item.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select>
-          <textarea name="staff_note" maxlength="2000" rows="2" class="form-control form-control-sm mb-1" placeholder="Staff note">{{ item.staff_note or '' }}</textarea>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <select name="status" class="form-select form-select-sm mb-1">
+            {% for status in statuses %}
+              {% if status in row_transitions %}
+                <option value="{{ status }}" {% if cur_status == status %}selected{% endif %}>{{ status }}</option>
+              {% endif %}
+            {% endfor %}
+          </select>
+          <textarea name="staff_note" maxlength="2000" rows="2" class="form-control form-control-sm mb-1" placeholder="Add staff note"></textarea>
           <button class="btn btn-sm btn-outline-maroon">Save</button>
         </form></td>
       </tr>
-      {% else %}<tr><td colspan="6" class="text-center text-muted">No return requests found.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="6" class="text-center text-muted">No exchange requests found.</td></tr>{% endfor %}
     </tbody>
   </table>
 </div>

@@ -1,47 +1,133 @@
 {% extends "base.html" %}
 {% block content %}
-<article class="card premium-card p-4 p-md-5 policy-page">
-  <h1 class="text-maroon">Return &amp; Exchange Policy</h1>
-  <p class="text-muted">Last updated: 14 November 2026</p>
-  <nav aria-label="Policy contents" class="mb-4">
-    <strong>Contents</strong>
-    <ol>
-      <li><a href="#overview">Overview</a></li>
-      <li><a href="#eligibility">Eligibility</a></li>
-      <li><a href="#excluded">Non-returnable items</a></li>
-      <li><a href="#watches">Watches</a></li>
-      <li><a href="#request">How to request a return</a></li>
-      <li><a href="#refunds">Refunds</a></li>
-      <li><a href="#exchanges">Exchanges</a></li>
-      <li><a href="#damage">Damaged, wrong or defective items</a></li>
-      <li><a href="#cancellation">Order cancellation</a></li>
-      <li><a href="#contact">Contact</a></li>
+<article class="card premium-card p-4 p-md-5 policy-page bg-white">
+  <div class="border-bottom pb-3 mb-4">
+    <h1 class="text-maroon fw-bold mb-1">Return &amp; Exchange Policy</h1>
+    <p class="text-muted small mb-0">Last updated: 5 December 2026</p>
+  </div>
+
+  <nav aria-label="Policy contents" class="p-3 rounded-3 mb-4 border" style="background-color: #fffbf2;">
+    <strong class="text-maroon d-block mb-2">Table of Contents</strong>
+    <ol class="mb-0 ps-3 small">
+      <li><a href="#overview" class="text-maroon">Overview (Exchange Only)</a></li>
+      <li><a href="#eligibility" class="text-maroon">Eligibility</a></li>
+      <li><a href="#non-exchangeable" class="text-maroon">Non-Exchangeable Items</a></li>
+      <li><a href="#request" class="text-maroon">How to Request an Exchange</a></li>
+      <li><a href="#price-difference" class="text-maroon">Price Difference Rules &amp; Examples</a></li>
+      <li><a href="#same-product" class="text-maroon">Same-Product Exchanges</a></li>
+      <li><a href="#damage" class="text-maroon">Damaged, Defective or Wrong Items</a></li>
+      <li><a href="#cancellation" class="text-maroon">Order Cancellations</a></li>
+      <li><a href="#gifts" class="text-maroon">Complimentary Gifts</a></li>
+      <li><a href="#contact" class="text-maroon">Contact Details</a></li>
     </ol>
   </nav>
-  <h2 id="overview">Overview</h2>
-  <p>We want every Jayalaxmi Silks purchase to be a confident choice. Eligible online orders may be requested for return within {{ return_window_days }} days from delivery, subject to inspection.</p>
-  <h2 id="eligibility">Eligibility</h2>
-  <p>Items must be unused, unwashed and in original condition, with all original tags and packaging intact. The return window is counted from the date the order is delivered.</p>
-  <h2 id="excluded">Non-returnable items</h2>
-  <p>Customised or altered garments, innerwear and items marked final sale are not eligible for return.</p>
-  <h2 id="watches">Watches</h2>
-  <p>Manufacturing defects in watches are handled under the applicable brand warranty. Please retain the watch, packaging and warranty materials.</p>
-  <h2 id="request">How to request a return</h2>
-  <ol>
-    <li>Sign in and open <strong>My Orders</strong>.</li>
-    <li>Choose <strong>Return</strong> beside an eligible delivered order.</li>
-    <li>Select the reason and optionally add details, then submit the request.</li>
-    <li>Our staff will review the request and update its status. Follow any instructions provided for sending the item back.</li>
-  </ol>
-  <h2 id="refunds">Refunds</h2>
-  <p>Checkout currently supports Cash on Delivery. Approved returns are therefore handled by our staff manually; no automated online refund is available. After the returned item is received and inspected, we will contact you to arrange the applicable refund or settlement within 7 business days.</p>
-  <h2 id="exchanges">Exchanges</h2>
-  <p>Exchanges are subject to approval, availability and inspection. If the requested replacement is unavailable, staff will discuss the available resolution with you.</p>
-  <h2 id="damage">Damaged, wrong or defective items</h2>
-  <p>Please report a damaged, wrong or defective delivery within 48 hours of delivery through My Orders and include clear photographs of the item, tags and packaging. We will review the report and guide the next steps.</p>
-  <h2 id="cancellation">Order cancellation</h2>
-  <p>Orders may be cancelled from My Orders while they are Pending or Processing. Once an order has progressed beyond that stage, cancellation may not be available.</p>
-  <h2 id="contact">Contact</h2>
-  <p>Jayalaxmi Silks<br>Bannanje, Udupi, Udupi-Dist<br>Karnataka-576101<br>Open: 9:30 AM – 8:30 PM</p>
+
+  <section class="mb-4">
+    <h2 id="overview" class="h4 text-maroon fw-bold">1. Overview</h2>
+    <p>
+      At Jayalaxmi Silks, we offer an <strong>exchange-only</strong> policy for eligible online orders within
+      <strong>{{ return_window_days }} days</strong> from the date of delivery, subject to inspection.
+      <strong>We do not give cash refunds</strong> (nor automated online refunds).
+    </p>
+  </section>
+
+  <section class="mb-4">
+    <h2 id="eligibility" class="h4 text-maroon fw-bold">2. Eligibility</h2>
+    <p>
+      To be eligible for an exchange, items must be unused, unwashed, unworn, and in their original condition
+      with all original tags, labels, and packaging intact. The <strong>{{ return_window_days }}-day</strong>
+      exchange window is counted from the date your order is marked delivered.
+    </p>
+  </section>
+
+  <section class="mb-4">
+    <h2 id="non-exchangeable" class="h4 text-maroon fw-bold">3. Non-Exchangeable Items</h2>
+    <p class="mb-2">The following items are not eligible for exchange:</p>
+    <ul>
+      <li>Customised, tailored, or altered garments (such as stitched blouses or custom-hemmed attire).</li>
+      <li>Innerwear and hygiene-sensitive accessories.</li>
+      <li>Items explicitly marked as final sale or clearance.</li>
+      <li>Complimentary gifts included with an order.</li>
+    </ul>
+    <p class="small text-muted mb-0">
+      <em>Watches:</em> Manufacturing defects in watches are covered under the applicable brand warranty. Please retain the watch, box, and warranty materials.
+    </p>
+  </section>
+
+  <section class="mb-4">
+    <h2 id="request" class="h4 text-maroon fw-bold">4. How to Request an Exchange</h2>
+    <ol>
+      <li>Sign in to your account and open <strong>My Orders</strong>.</li>
+      <li>Once your order has been delivered and is within the {{ return_window_days }}-day window, click <strong>Exchange</strong> beside the order.</li>
+      <li>Select your reason (such as wrong size, defective/damaged, or wrong item), add optional details, attach clear photographs where required, and submit the request.</li>
+      <li>Our staff will review your request in Exchange Requests and guide the collection and replacement steps after inspection.</li>
+    </ol>
+  </section>
+
+  <section class="mb-4">
+    <h2 id="price-difference" class="h4 text-maroon fw-bold">5. Price Difference Rules</h2>
+    <p>When exchanging an item for a different product or variant with a different selling price:</p>
+    <ul>
+      <li>
+        <strong>If the replacement item costs more:</strong> You pay only the positive price difference on Cash on Delivery upon delivery of the replacement item.
+        <div class="p-2 px-3 mt-1 mb-2 rounded border bg-light small">
+          <strong>Example:</strong> You paid ₹2,500 for your original item and select a replacement priced at ₹3,200. You pay the difference of <strong>₹700</strong> when the replacement is delivered.
+        </div>
+      </li>
+      <li>
+        <strong>If the replacement item costs less:</strong> We do not give refunds and no store credit is issued for any downward price difference. You will be clearly warned of this before confirming a lower-priced replacement.
+        <div class="p-2 px-3 mt-1 rounded border bg-light small">
+          <strong>Example:</strong> You paid ₹3,000 for your original item and select a replacement priced at ₹2,200. There is no cash refund and no credit for the ₹800 difference.
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <section class="mb-4">
+    <h2 id="same-product" class="h4 text-maroon fw-bold">6. Same-Product Exchanges</h2>
+    <p>
+      If you exchange an item for the exact same product—for example, requesting a size change on a shirt, kurta, or ethnic outfit—there is <strong>no price difference</strong> charged, regardless of subsequent catalogue price changes.
+    </p>
+  </section>
+
+  <section class="mb-4">
+    <h2 id="damage" class="h4 text-maroon fw-bold">7. Damaged, Defective or Wrong Items</h2>
+    <p>
+      If you receive a damaged, defective, or wrong item, please report it within <strong>48 hours</strong> of delivery through
+      <strong>My Orders</strong> by attaching clear photographs of the item, tags, and outer packaging.
+      Approved cases receive a free replacement of the same item at no extra charge.
+      If the replacement item is unavailable, our store team will contact you to arrange a suitable alternative.
+    </p>
+  </section>
+
+  <section class="mb-4">
+    <h2 id="cancellation" class="h4 text-maroon fw-bold">8. Order Cancellations</h2>
+    <p>
+      All orders placed on our store use <strong>Cash on Delivery</strong>, so cancelling an order before dispatch
+      (while its status is <strong>Pending</strong> or <strong>Processing</strong> in My Orders) costs nothing.
+      Once an order has been shipped, cancellation is no longer available and the exchange rules above apply after delivery.
+    </p>
+  </section>
+
+  <section class="mb-4">
+    <h2 id="gifts" class="h4 text-maroon fw-bold">9. Complimentary Gifts</h2>
+    <p>
+      Complimentary gifts unlocked with your order are part of the original order, are offered while stocks last with no cash value, and are not affected by an exchange. Complimentary gifts themselves are not refundable or separately exchangeable.
+    </p>
+  </section>
+
+  <section class="mb-0">
+    <h2 id="contact" class="h4 text-maroon fw-bold">10. Contact Details</h2>
+    <div class="p-3 rounded border bg-light">
+      <p class="mb-1 fw-bold text-maroon">Jayalaxmi Silks</p>
+      <p class="mb-1">Bannanje, Udupi, Udupi-Dist</p>
+      <p class="mb-1">Karnataka-576101</p>
+      <p class="mb-2">Open: 9:30 AM – 8:30 PM</p>
+      <div class="small">
+        <a href="{{ url_for('offline_store') }}" class="text-maroon me-3">View Store Location</a>
+        <a href="{{ url_for('feedback') }}" class="text-maroon">Send Us Feedback</a>
+      </div>
+    </div>
+  </section>
 </article>
 {% endblock %}

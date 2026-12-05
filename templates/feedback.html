@@ -9,6 +9,7 @@
     <!-- Feedback form card -->
     <div class="card premium-card p-3">
       <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         
         <!-- Name input field -->
         <div class="mb-3">

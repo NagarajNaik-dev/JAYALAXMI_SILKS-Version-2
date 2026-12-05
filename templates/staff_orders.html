@@ -85,6 +85,7 @@
           </td>
           <td>
             <form method="post" action="{{ url_for('staff_update_order_status', order_id=order.id) }}" class="d-flex align-items-center gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <select name="status" class="form-select form-select-sm" style="width: auto; min-width: 125px;">
                 <option value="Pending" {% if order.status == 'Pending' %}selected{% endif %}>Pending</option>
                 <option value="Processing" {% if order.status == 'Processing' %}selected{% endif %}>Processing</option>

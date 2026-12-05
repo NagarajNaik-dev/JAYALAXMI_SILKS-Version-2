@@ -29,6 +29,7 @@
         </div>
 
         <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <!-- Basic Info -->
           <div class="row g-3 mb-3">
             <div class="col-md-8">

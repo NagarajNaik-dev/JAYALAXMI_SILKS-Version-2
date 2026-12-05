@@ -74,24 +74,71 @@
         <td>
           {% if order.status in ['Pending', 'Processing'] %}
           <form method="post" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Are you sure you want to cancel this order?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-sm btn-outline-danger">Cancel</button>
           </form>
           {% else %}
           <button class="btn btn-sm btn-outline-secondary" disabled title="Order is {{ order.status }} and cannot be cancelled">Cancel</button>
           {% endif %}
-          {% set return_request = return_requests.get(order.id) %}
-          {% set latest_return_request = latest_return_requests.get(order.id) %}
-          {% if return_request %}
-            <div class="mt-2"><span class="badge bg-info text-dark">{{ return_request.status }}</span>
-            {% if return_request.staff_note %}<small class="d-block text-muted">{{ return_request.staff_note }}</small>{% endif %}</div>
-            {% if return_request.photos %}
-            <div class="d-flex gap-2 mt-2">{% for photo in return_request.photos %}<a href="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" target="_blank" rel="noopener"><img src="{{ url_for('serve_return_photo', return_id=return_request.id, photo_id=photo.id) }}" alt="Return photo {{ loop.index }}" width="64" height="64" class="rounded object-fit-cover"></a>{% endfor %}</div>
+
+          {% set order_reqs = requests_by_order.get(order.id, []) %}
+          {% set eligible_indices = eligible_lines_by_order.get(order.id, []) %}
+
+          {% if order_reqs %}
+            <div class="mt-2 d-flex flex-column gap-2">
+              {% for rr in order_reqs %}
+              {% set display_status = normalize_return_status(rr.status) %}
+              <div class="p-2 border rounded bg-light small">
+                <div class="d-flex justify-content-between align-items-center gap-1 flex-wrap">
+                  <span class="badge bg-info text-dark">{{ display_status }}</span>
+                  {% if rr.difference_due is not none %}
+                    <span class="fw-semibold text-maroon">
+                      Amount due: {{ rr.difference_due|float|currency }}
+                      {% if rr.difference_due|float > 0 and rr.difference_paid_at %}
+                        <span class="badge bg-success ms-1">Paid</span>
+                      {% endif %}
+                    </span>
+                  {% endif %}
+                </div>
+                {% if rr.difference_due is not none and rr.difference_due|float > 0 %}
+                  <div class="text-muted mt-1" style="font-size: 0.78rem;">The difference is collected on delivery of your replacement or at our store.</div>
+                {% endif %}
+                {% if rr.order_line_index is not none and rr.order_line_index < (order.items|length) %}
+                  <div class="mt-1">
+                    <strong>Item:</strong> {{ rr.quantity or 1 }}x {{ order.items[rr.order_line_index].name }}
+                  </div>
+                {% endif %}
+                {% if rr.exchange_product %}
+                  <div><strong>Replacement:</strong> {{ rr.exchange_product.name }}</div>
+                {% endif %}
+                {% if rr.exchange_note %}
+                  <div class="text-muted"><strong>Note:</strong> {{ rr.exchange_note }}</div>
+                {% endif %}
+                {% if rr.staff_note %}
+                  <div class="text-maroon mt-1"><strong>Staff note:</strong> {{ rr.staff_note }}</div>
+                {% endif %}
+                {% if rr.photos %}
+                  <div class="d-flex gap-2 mt-2">
+                    {% for photo in rr.photos %}
+                      <a href="{{ url_for('serve_return_photo', return_id=rr.id, photo_id=photo.id) }}" target="_blank" rel="noopener">
+                        <img src="{{ url_for('serve_return_photo', return_id=rr.id, photo_id=photo.id) }}" alt="Exchange photo {{ loop.index }}" width="56" height="56" class="rounded object-fit-cover border">
+                      </a>
+                    {% endfor %}
+                  </div>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+
+          {% if eligible_indices %}
+            {% set latest_return_request = latest_return_requests.get(order.id) %}
+            {% if latest_return_request and latest_return_request.status == 'Rejected' %}
+              <small class="d-block text-muted mt-2">Previous request rejected; you may submit a new request.</small>
             {% endif %}
-          {% elif order.status == 'Delivered' and return_eligibility(order) %}
-            {% if latest_return_request and latest_return_request.status == 'Rejected' %}<small class="d-block text-muted mt-2">Previous request rejected; you may submit a new request.</small>{% endif %}
-            <button type="button" class="btn btn-sm btn-outline-maroon mt-2" data-bs-toggle="modal" data-bs-target="#returnModal{{ order.id }}">Return</button>
-          {% elif order.status == 'Delivered' %}
-            <small class="d-block text-muted mt-2">Return window closed</small>
+            <button type="button" class="btn btn-sm btn-outline-maroon mt-2" data-bs-toggle="modal" data-bs-target="#returnModal{{ order.id }}">Exchange</button>
+          {% elif order.status == 'Delivered' and not return_eligibility(order) and not order_reqs %}
+            <small class="d-block text-muted mt-2">Exchange window closed</small>
           {% endif %}
         </td>
       </tr>
@@ -118,32 +165,102 @@
         </div>
       </div>
 
-      {% if order.status == 'Delivered' and not return_requests.get(order.id) and return_eligibility(order) %}
-      <div class="modal fade" id="returnModal{{ order.id }}" tabindex="-1" aria-labelledby="returnModalLabel{{ order.id }}" aria-hidden="true">
-        <div class="modal-dialog">
+      {% if eligible_indices %}
+      <div class="modal fade exchange-modal" id="returnModal{{ order.id }}" data-order-id="{{ order.id }}" tabindex="-1" aria-labelledby="returnModalLabel{{ order.id }}" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
           <div class="modal-content">
             <div class="modal-header bg-maroon text-white">
-              <h5 class="modal-title" id="returnModalLabel{{ order.id }}">Request return for Order #{{ order.id }}</h5>
+              <h5 class="modal-title" id="returnModalLabel{{ order.id }}">Request exchange for Order #{{ order.id }}</h5>
               <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form method="post" action="{{ url_for('create_return_request', order_id=order.id) }}" enctype="multipart/form-data">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <div class="modal-body">
-                <label for="reason{{ order.id }}" class="form-label">Reason</label>
-                <select id="reason{{ order.id }}" name="reason" class="form-select mb-3" required>
-                  <option value="">Select a reason</option>
-                  <option value="wrong size">Wrong size</option>
-                  <option value="defective/damaged">Defective or damaged</option>
-                  <option value="not as described">Not as described</option>
-                  <option value="wrong item">Wrong item</option>
-                  <option value="other">Other</option>
-                </select>
-                <label for="details{{ order.id }}" class="form-label">Details (optional)</label>
-                <textarea id="details{{ order.id }}" name="details" maxlength="1000" rows="4" class="form-control"></textarea>
-                <label for="photos{{ order.id }}" class="form-label mt-3">Photos (up to 3, max 5 MB each)</label>
-                <input id="photos{{ order.id }}" name="photos" type="file" class="form-control" accept="image/png,image/jpeg,image/webp" multiple>
-                <small class="text-muted">At least one photo is required for defective/damaged or wrong item returns.</small>
+                <div class="row g-3 mb-3">
+                  <div class="col-md-8">
+                    <label for="lineIndex{{ order.id }}" class="form-label fw-semibold">Item to exchange</label>
+                    <select id="lineIndex{{ order.id }}" name="order_line_index" class="form-select exchange-line-select" required>
+                      {% for idx in eligible_indices %}
+                        {% set line = order.items[idx] %}
+                        {% set snap = get_order_item_snapshot(line) %}
+                        <option value="{{ idx }}" data-max-qty="{{ line.qty }}" data-orig-pid="{{ line.id }}">
+                          {{ line.qty }}x {{ line.name }}{% if line.size %} (Size: {{ line.size }}){% endif %} — Paid {{ snap.unit_price_paid|currency }} each
+                        </option>
+                      {% endfor %}
+                    </select>
+                  </div>
+                  <div class="col-md-4">
+                    <label for="exchangeQty{{ order.id }}" class="form-label fw-semibold">Quantity</label>
+                    <input id="exchangeQty{{ order.id }}" name="quantity" type="number" min="1" max="{{ order.items[eligible_indices[0]].qty }}" value="1" class="form-control exchange-qty-input" required>
+                  </div>
+                </div>
+
+                <div class="mb-3">
+                  <label for="reason{{ order.id }}" class="form-label fw-semibold">Reason</label>
+                  <select id="reason{{ order.id }}" name="reason" class="form-select exchange-reason-select" required>
+                    <option value="">Select a reason</option>
+                    <option value="wrong size">Wrong size</option>
+                    <option value="defective/damaged">Defective or damaged</option>
+                    <option value="not as described">Not as described</option>
+                    <option value="wrong item">Wrong item</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+
+                <div class="mb-3 p-3 rounded border" style="background-color: #fffbf2;">
+                  <label class="form-label fw-semibold text-maroon d-block">Replacement choice</label>
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input exchange-mode-radio" type="radio" name="replacement_mode" id="modeSame{{ order.id }}" value="same" checked>
+                    <label class="form-check-label" for="modeSame{{ order.id }}">Same product (size / colour)</label>
+                  </div>
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input exchange-mode-radio" type="radio" name="replacement_mode" id="modeOther{{ order.id }}" value="other">
+                    <label class="form-check-label" for="modeOther{{ order.id }}">Different product</label>
+                  </div>
+
+                  <div class="exchange-other-picker mt-3 d-none">
+                    <input type="search" class="form-control form-control-sm mb-2 exchange-product-search" placeholder="Search active in-stock products...">
+                    <select name="exchange_product_id" class="form-select form-select-sm exchange-product-select">
+                      <option value="">Select replacement product...</option>
+                      {% for ep in exchange_product_choices %}
+                        <option value="{{ ep.id }}" data-stock="{{ ep.stock if ep.stock is not none else '' }}" data-search="{{ (ep.name ~ ' ' ~ ep.category ~ ' ' ~ ep.brand)|lower }}">
+                          {{ ep.name }} ({{ ep.category }} · {{ ep.brand }}) — {{ ep.price|currency }}{% if ep.stock is not none %} ({{ ep.stock }} left){% endif %}
+                        </option>
+                      {% endfor %}
+                    </select>
+                  </div>
+
+                  <div class="mt-3">
+                    <label for="exchangeNote{{ order.id }}" class="form-label small fw-semibold">Requested size / colour or replacement note</label>
+                    <textarea id="exchangeNote{{ order.id }}" name="exchange_note" maxlength="1000" rows="2" class="form-control form-control-sm" placeholder="e.g. Size L instead of M, or preferred colour"></textarea>
+                  </div>
+                </div>
+
+                <div class="mb-3 p-3 rounded border bg-light exchange-quote-box">
+                  <div class="d-flex justify-content-between small"><span>Original paid value:</span><strong class="q-orig">—</strong></div>
+                  <div class="d-flex justify-content-between small"><span>Replacement value:</span><strong class="q-rep">—</strong></div>
+                  <div class="d-flex justify-content-between border-top pt-1 mt-1"><span class="fw-semibold">Amount due on delivery:</span><strong class="text-maroon q-due">—</strong></div>
+                  <div class="alert alert-warning mt-2 mb-0 py-2 px-3 small d-none exchange-cheaper-warning">
+                    <strong>Note:</strong> We do not give cash refunds or store credit for the price difference when choosing a lower-priced replacement.
+                    <div class="form-check mt-2">
+                      <input class="form-check-input exchange-ack-checkbox" type="checkbox" name="no_refund_acknowledged" value="1" id="ackCheaper{{ order.id }}">
+                      <label class="form-check-label" for="ackCheaper{{ order.id }}">I understand and accept that the difference is not refunded.</label>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mb-3">
+                  <label for="details{{ order.id }}" class="form-label">Additional details (optional)</label>
+                  <textarea id="details{{ order.id }}" name="details" maxlength="1000" rows="3" class="form-control"></textarea>
+                </div>
+
+                <div>
+                  <label for="photos{{ order.id }}" class="form-label">Photos (up to 3, max 5 MB each)</label>
+                  <input id="photos{{ order.id }}" name="photos" type="file" class="form-control exchange-photos-input" accept="image/png,image/jpeg,image/webp" multiple>
+                  <small class="text-muted">Required for defective/damaged or wrong item exchanges; optional otherwise.</small>
+                </div>
               </div>
-              <div class="modal-footer"><button type="submit" class="btn btn-maroon">Submit return request</button></div>
+              <div class="modal-footer"><button type="submit" class="btn btn-maroon">Submit exchange request</button></div>
             </form>
           </div>
         </div>
@@ -154,6 +271,105 @@
     </tbody>
   </table>
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  document.querySelectorAll('.exchange-modal').forEach(function(modal) {
+    const orderId = modal.dataset.orderId;
+    const lineSel = modal.querySelector('.exchange-line-select');
+    const qtyInput = modal.querySelector('.exchange-qty-input');
+    const reasonSel = modal.querySelector('.exchange-reason-select');
+    const modeRadios = modal.querySelectorAll('.exchange-mode-radio');
+    const otherPicker = modal.querySelector('.exchange-other-picker');
+    const searchInput = modal.querySelector('.exchange-product-search');
+    const prodSelect = modal.querySelector('.exchange-product-select');
+    const qOrig = modal.querySelector('.q-orig');
+    const qRep = modal.querySelector('.q-rep');
+    const qDue = modal.querySelector('.q-due');
+    const cheaperWarn = modal.querySelector('.exchange-cheaper-warning');
+    const ackBox = modal.querySelector('.exchange-ack-checkbox');
+    const photosInput = modal.querySelector('.exchange-photos-input');
+
+    function getMode() {
+      const checked = modal.querySelector('.exchange-mode-radio:checked');
+      return checked ? checked.value : 'same';
+    }
+
+    function syncQtyAndProducts() {
+      const opt = lineSel.options[lineSel.selectedIndex];
+      const maxQty = opt ? parseInt(opt.dataset.maxQty || '1', 10) : 1;
+      qtyInput.max = maxQty;
+      if (parseInt(qtyInput.value || '1', 10) > maxQty) qtyInput.value = maxQty;
+      if (parseInt(qtyInput.value || '1', 10) < 1) qtyInput.value = 1;
+      const needQty = parseInt(qtyInput.value || '1', 10);
+      const q = (searchInput.value || '').trim().toLowerCase();
+      Array.from(prodSelect.options).forEach(function(o) {
+        if (!o.value) return;
+        const st = o.dataset.stock === '' ? null : parseInt(o.dataset.stock, 10);
+        const matchesQuery = !q || (o.dataset.search || '').includes(q);
+        const hasStock = st === null || st >= needQty;
+        o.hidden = !(matchesQuery && hasStock);
+      });
+    }
+
+    function refreshQuote() {
+      syncQtyAndProducts();
+      const mode = getMode();
+      otherPicker.classList.toggle('d-none', mode !== 'other');
+      prodSelect.required = (mode === 'other');
+      const params = new URLSearchParams({
+        order_id: orderId,
+        line_index: lineSel.value,
+        quantity: qtyInput.value || '1',
+        replacement_mode: mode,
+      });
+      if (mode === 'other') {
+        if (!prodSelect.value) {
+          qOrig.textContent = '—'; qRep.textContent = '—'; qDue.textContent = 'Select replacement';
+          cheaperWarn.classList.add('d-none'); ackBox.required = false;
+          return;
+        }
+        params.set('replacement_product_id', prodSelect.value);
+      }
+      var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      var csrfHeaders = csrfMeta ? { 'X-CSRFToken': csrfMeta.getAttribute('content') } : {};
+      fetch('/exchange/quote?' + params.toString(), { headers: csrfHeaders })
+        .then(function(r) { return r.json().then(function(d) { return {ok: r.ok, data: d}; }); })
+        .then(function(res) {
+          if (!res.ok) {
+            qDue.textContent = res.data.error || 'Unavailable';
+            cheaperWarn.classList.add('d-none'); ackBox.required = false;
+            return;
+          }
+          qOrig.textContent = '₹' + Math.round(res.data.original_amount).toLocaleString('en-IN');
+          qRep.textContent = '₹' + Math.round(res.data.replacement_amount).toLocaleString('en-IN');
+          qDue.textContent = '₹' + Math.round(res.data.difference_due).toLocaleString('en-IN');
+          const needsAck = !!res.data.requires_acknowledgement;
+          cheaperWarn.classList.toggle('d-none', !needsAck);
+          ackBox.required = needsAck;
+          if (!needsAck) ackBox.checked = false;
+        })
+        .catch(function() {});
+    }
+
+    reasonSel.addEventListener('change', function() {
+      const r = reasonSel.value;
+      const isDmg = (r === 'defective/damaged' || r === 'wrong item');
+      photosInput.required = isDmg;
+      if (isDmg) {
+        const sameRadio = modal.querySelector('#modeSame' + orderId);
+        if (sameRadio) sameRadio.checked = true;
+      }
+      refreshQuote();
+    });
+    lineSel.addEventListener('change', refreshQuote);
+    qtyInput.addEventListener('change', refreshQuote);
+    modeRadios.forEach(function(rd) { rd.addEventListener('change', refreshQuote); });
+    searchInput.addEventListener('input', syncQtyAndProducts);
+    prodSelect.addEventListener('change', refreshQuote);
+    modal.addEventListener('shown.bs.modal', refreshQuote);
+  });
+});
+</script>
 {% else %}
 <div class="alert alert-info premium-alert">You haven't placed any orders yet.</div>
 {% endif %}

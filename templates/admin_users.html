@@ -108,12 +108,14 @@
               </span>
             {% elif user.role == 'staff' %}
               <form method="post" action="{{ url_for('admin_remove_staff', user_id=user.id) }}" class="d-inline" onsubmit="return confirm('Revoke Staff privileges for {{ user.name }}?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-sm btn-outline-danger">
                   <i class="bi bi-person-dash me-1"></i>Remove Staff
                 </button>
               </form>
             {% else %}
               <form method="post" action="{{ url_for('admin_make_staff', user_id=user.id) }}" class="d-inline" onsubmit="return confirm('Promote {{ user.name }} to Staff member?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-sm btn-maroon">
                   <i class="bi bi-person-plus me-1"></i>Make Staff
                 </button>

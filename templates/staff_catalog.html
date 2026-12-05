@@ -86,6 +86,7 @@
               {% endif %}
               {% if session.get('user_role') == 'admin' %}
                 <form method="post" action="{{ url_for('admin_product_toggle_premium', product_id=p.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button type="submit" class="btn btn-sm py-0 px-1 border-0" title="Admin-only: Toggle premium status">
                     {% if p.is_premium %}
                       <span class="badge bg-warning text-dark"><i class="bi bi-star-fill me-1"></i>Premium</span>
@@ -106,12 +107,14 @@
               </a>
               {% if p.is_active %}
                 <form method="post" action="{{ url_for('staff_remove_product', pid=p.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button type="submit" class="btn btn-outline-danger btn-sm">
                     <i class="bi bi-eye-slash me-1"></i>Remove from store
                   </button>
                 </form>
               {% else %}
                 <form method="post" action="{{ url_for('staff_restore_product', pid=p.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button type="submit" class="btn btn-outline-success btn-sm">
                     <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
                   </button>
@@ -161,4 +164,5 @@
   <div class="text-center py-4 text-muted">No active categories found in catalog.</div>
   {% endif %}
 </div>
+{% include "partials/request_deletion_modal.html" %}
 {% endblock %}
