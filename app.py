@@ -4,6 +4,7 @@
 # models.py holds our database setup and User/Feedback models.
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, g, has_request_context, has_app_context, make_response
 from flask_wtf.csrf import CSRFProtect, CSRFError
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from models import db, User, Feedback, Order, PendingProduct, Product, ProductImage, ProductReview, ReturnRequest, ReturnPhoto, Event, EventProduct, DeletionRequest, GiftTier, GiftTierItem, OrderGift
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -791,6 +792,32 @@ app = Flask(__name__, instance_relative_config=True)
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024
 app.config.setdefault('TERMS_GATE_ENABLED', True)
 TERMS_VERSION = '2026-12-05'
+TERMS_CONSENT_COOKIE = 'terms_consent'
+TERMS_CONSENT_MAX_AGE = 180 * 24 * 60 * 60
+
+
+def _terms_consent_signer():
+    return URLSafeTimedSerializer(
+        app.config['SECRET_KEY'],
+        salt='jayalaxmi-terms-acceptance',
+    )
+
+
+def _has_current_terms_acceptance():
+    if session.get('terms_version') == TERMS_VERSION:
+        return True
+
+    token = request.cookies.get(TERMS_CONSENT_COOKIE)
+    if not token:
+        return False
+
+    try:
+        return _terms_consent_signer().loads(
+            token,
+            max_age=TERMS_CONSENT_MAX_AGE,
+        ) == TERMS_VERSION
+    except BadSignature:
+        return False
 
 
 def _safe_terms_next_path(value):
@@ -815,7 +842,7 @@ def enforce_terms_acceptance():
     ):
         return None
 
-    if session.get('terms_version') == TERMS_VERSION:
+    if _has_current_terms_acceptance():
         return None
 
     if request.endpoint == 'auth_google_callback':
@@ -1276,7 +1303,7 @@ def inject_terms_context():
         'terms_version': TERMS_VERSION,
         'terms_accepted': (
             not terms_gate_enabled
-            or session.get('terms_version') == TERMS_VERSION
+            or _has_current_terms_acceptance()
         ),
     }
 
@@ -1310,11 +1337,13 @@ def terms_accept():
     if request.method == 'POST':
         if request.form.get('action') == 'decline':
             session.pop('terms_version', None)
-            return render_template(
+            response = make_response(render_template(
                 'terms_accept.html',
                 next_path=next_path,
                 declined=True,
-            )
+            ))
+            response.delete_cookie(TERMS_CONSENT_COOKIE, path='/')
+            return response
 
         if request.form.get('accept_terms') != 'yes':
             return render_template(
@@ -1325,7 +1354,17 @@ def terms_accept():
 
         session['terms_version'] = TERMS_VERSION
         session.permanent = True
-        return redirect(_safe_terms_next_path(next_path))
+        response = redirect(_safe_terms_next_path(next_path))
+        response.set_cookie(
+            TERMS_CONSENT_COOKIE,
+            _terms_consent_signer().dumps(TERMS_VERSION),
+            max_age=TERMS_CONSENT_MAX_AGE,
+            secure=app.config.get('SESSION_COOKIE_SECURE', False),
+            httponly=True,
+            samesite=app.config.get('SESSION_COOKIE_SAMESITE', 'Lax'),
+            path='/',
+        )
+        return response
 
     return render_template(
         'terms_accept.html',
