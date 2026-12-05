@@ -1,6 +1,6 @@
 # Screenshot capture checklist
 
-Save each capture as a PNG in this directory using the exact filename below. Hide personal data, OAuth details, and any real customer information before capture. The chatbot is present in the shared site template, so include its screenshot.
+Save each capture in this directory using the exact filename below (PNG unless listed otherwise). Hide personal data, OAuth details, and any real customer information before capture. The chatbot is present in the shared site template, so include its screenshot.
 
 | Filename | What to show |
 |---|---|
@@ -12,7 +12,7 @@ Save each capture as a PNG in this directory using the exact filename below. Hid
 | `06-checkout.png` | Checkout total, delivery fields, gift selection when eligible, and cash-on-delivery wording. |
 | `07-order-success.png` | Confirmation page with order summary and saved line prices. |
 | `08-my-orders-exchange.png` | Customer order history with the exchange request/status area. |
-| `09-staff-dashboard.png` | Staff dashboard with operational links and order/exchange indicators. |
+| `09-staff-dashboard.jpeg` | Staff dashboard with operational links and order/exchange indicators. |
 | `10-staff-exchange-queue.png` | Staff exchange queue with statuses and a request detail entry point. |
 | `11-admin-events.png` | Admin event list/form and event activation or product linking controls. |
 | `12-admin-gifts.png` | Admin gift-tier list with activation and tier/item management controls. |

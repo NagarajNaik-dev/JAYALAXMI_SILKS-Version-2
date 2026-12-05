@@ -1,3 +1,4 @@
+{% from "partials/email_toggle.html" import email_toggle %}
 <!-- Customer Feedback Management Section -->
 <div id="customer-feedback" class="mt-5">
   <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
@@ -30,7 +31,7 @@
             <td><strong>#{{ fb.id }}</strong></td>
             <td>
               <div class="fw-semibold">{{ fb.name }}</div>
-              <small class="text-muted">{{ fb.email }}</small>
+              <small class="text-muted">{{ email_toggle(fb.email) }}</small>
             </td>
             <td style="max-width: 320px;">
               <div class="text-truncate" title="{{ fb.message }}">{{ fb.message }}</div>
@@ -92,7 +93,7 @@
         <div class="modal-body">
           <div class="mb-3">
             <div class="fw-semibold">{{ fb.name }}</div>
-            <div class="small text-muted">{{ fb.email }}</div>
+            <div class="small text-muted">{{ email_toggle(fb.email) }}</div>
             <div class="small text-muted mt-1">
               Submitted: {{ fb.created_at.strftime('%Y-%m-%d %H:%M') if fb.created_at else '—' }}
               &bull;

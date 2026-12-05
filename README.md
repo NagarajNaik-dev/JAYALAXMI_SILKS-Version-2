@@ -56,7 +56,7 @@ The project focuses on reliable checkout rules and practical operational workflo
 | Checkout | ![Checkout review and cash-on-delivery order form](docs/screenshots/06-checkout.png) |
 | Order confirmation | ![Order success page](docs/screenshots/07-order-success.png) |
 | Orders and exchange | ![Customer order history and exchange request](docs/screenshots/08-my-orders-exchange.png) |
-| Staff dashboard | ![Staff dashboard](docs/screenshots/09-staff-dashboard.png) |
+| Staff dashboard | ![Staff dashboard](docs/screenshots/09-staff-dashboard.jpeg) |
 | Staff exchange queue | ![Staff exchange queue](docs/screenshots/10-staff-exchange-queue.png) |
 | Admin events | ![Admin event management](docs/screenshots/11-admin-events.png) |
 | Admin gifts | ![Admin gift tier management](docs/screenshots/12-admin-gifts.png) |

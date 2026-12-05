@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}
 {% set cur_status = normalize_return_status(return_request.status) %}
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -14,7 +15,7 @@
         <dt class="col-sm-4">Order date</dt><dd class="col-sm-8">{{ return_request.order.created_at.strftime('%Y-%m-%d %H:%M') }}</dd>
         <dt class="col-sm-4">Delivery date</dt><dd class="col-sm-8">{{ (return_request.order.delivered_at or return_request.order.created_at).strftime('%Y-%m-%d %H:%M') }}</dd>
         <dt class="col-sm-4">Customer</dt><dd class="col-sm-8">{{ return_request.user.name }}</dd>
-        <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ return_request.user.email }}</dd>
+        <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ email_toggle(return_request.user.email) }}</dd>
       </dl>
       <h6 class="text-maroon mt-4">Exchanged Item &amp; Quantity</h6>
       {% if return_request.order_line_index is not none and return_request.order_line_index < (return_request.order.items|length) %}

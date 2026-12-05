@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/email_toggle.html" import email_toggle %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
   <div>
@@ -61,7 +62,7 @@
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0" id="usersTable">
       <thead class="table-maroon">
-        <tr>
+        <tr data-search-email="{{ user.email }}">
           <th>User</th>
           <th>Google Email</th>
           <th>Current Role</th>
@@ -86,7 +87,7 @@
           <td>
             <div class="d-flex align-items-center">
               <i class="bi bi-google text-muted me-2"></i>
-              <span>{{ user.email }}</span>
+              {{ email_toggle(user.email) }}
             </div>
           </td>
           <td>
@@ -142,7 +143,7 @@ function filterUsers() {
   const tr = table.getElementsByTagName("tr");
 
   for (let i = 1; i < tr.length; i++) {
-    const text = tr[i].textContent || tr[i].innerText;
+    const text = (tr[i].textContent || tr[i].innerText) + " " + (tr[i].dataset.searchEmail || "");
     if (text.toLowerCase().indexOf(filter) > -1) {
       tr[i].style.display = "";
     } else {

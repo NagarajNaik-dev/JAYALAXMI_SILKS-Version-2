@@ -1,0 +1,7 @@
+{% macro email_toggle(email) -%}
+{% if email %}
+<button type="button" class="btn btn-link btn-sm p-0 align-baseline text-muted email-visibility-toggle" data-email="{{ email }}" aria-label="Show email address" aria-pressed="false">Show email</button>
+{% else %}
+<span class="text-muted">Email unavailable</span>
+{% endif %}
+{%- endmacro %}
