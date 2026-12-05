@@ -433,10 +433,6 @@ Customer sign-in uses Google OAuth. Staff access for reviewers can be granted by
 
 ## Author
 
-Personal portfolio project.  
-Email: `<YOUR_EMAIL>`  
-LinkedIn: `<LINKEDIN_URL>`
-
-## License
-
-`[Choose a license and add a LICENSE file before publishing.]`
+**NAGARAJ LAKSHMAN NAIK**  
+Email: [nn936616@gmail.com](mailto:nn936616@gmail.com)  
+LinkedIn: [Nagaraj Naik](https://www.linkedin.com/in/nagaraj-naik-148323325/)
