@@ -9,7 +9,7 @@
 
 **Live demo:** [Open the storefront](https://jayalaxmi-silks-version-2.onrender.com/)
 
-![Jayalaxmi Silks homepage hero](docs/screenshots/01-home-hero.jpeg)
+![Jayalaxmi Silks homepage hero](docs/screenshots/01-home-hero.png)
 
 > Screenshot assets are not included yet. Use [the capture checklist](docs/screenshots/CHECKLIST.md) to add them.
 
@@ -48,21 +48,21 @@ The project focuses on reliable checkout rules and practical operational workflo
 
 | Screen | Capture |
 |---|---|
-| Homepage hero | ![Homepage hero and featured content](docs/screenshots/01-home-hero.jpeg) |
-| Festive banner | ![Active seasonal banner](docs/screenshots/02-festive-banner.jpeg) |
-| Category offers | ![Category cards and event offers](docs/screenshots/03-category-offers.jpeg) |
-| Product detail and reviews | ![Product details and reviews](docs/screenshots/04-product-detail-reviews.jpeg) |
-| Cart and gifts | ![Cart totals and complimentary gifts](docs/screenshots/05-cart-gifts.jpeg) |
-| Checkout | ![Checkout review and cash-on-delivery order form](docs/screenshots/06-checkout.jpeg) |
-| Order confirmation | ![Order success page](docs/screenshots/07-order-success.jpeg) |
-| Orders and exchange | ![Customer order history and exchange request](docs/screenshots/08-my-orders-exchange.jpeg) |
-| Staff dashboard | ![Staff dashboard](docs/screenshots/09-staff-dashboard.jpeg) |
-| Staff exchange queue | ![Staff exchange queue](docs/screenshots/10-staff-exchange-queue.jpeg) |
-| Admin events | ![Admin event management](docs/screenshots/11-admin-events.jpeg) |
-| Admin gifts | ![Admin gift tier management](docs/screenshots/12-admin-gifts.jpeg) |
-| Admin dashboard | ![Admin dashboard](docs/screenshots/13-admin-dashboard.jpeg) |
-| Mobile homepage | ![Responsive mobile homepage](docs/screenshots/14-mobile-home.jpeg) |
-| Chatbot | ![IBM watsonx Assistant web chat](docs/screenshots/15-chatbot.jpeg) |
+| Homepage hero | ![Homepage hero and featured content](docs/screenshots/01-home-hero.png) |
+| Festive banner | ![Active seasonal banner](docs/screenshots/02-festive-banner.png) |
+| Category offers | ![Category cards and event offers](docs/screenshots/03-category-offers.png) |
+| Product detail and reviews | ![Product details and reviews](docs/screenshots/04-product-detail-reviews.png) |
+| Cart and gifts | ![Cart totals and complimentary gifts](docs/screenshots/05-cart-gifts.png) |
+| Checkout | ![Checkout review and cash-on-delivery order form](docs/screenshots/06-checkout.png) |
+| Order confirmation | ![Order success page](docs/screenshots/07-order-success.png) |
+| Orders and exchange | ![Customer order history and exchange request](docs/screenshots/08-my-orders-exchange.png) |
+| Staff dashboard | ![Staff dashboard](docs/screenshots/09-staff-dashboard.png) |
+| Staff exchange queue | ![Staff exchange queue](docs/screenshots/10-staff-exchange-queue.png) |
+| Admin events | ![Admin event management](docs/screenshots/11-admin-events.png) |
+| Admin gifts | ![Admin gift tier management](docs/screenshots/12-admin-gifts.png) |
+| Admin dashboard | ![Admin dashboard](docs/screenshots/13-admin-dashboard.png) |
+| Mobile homepage | ![Responsive mobile homepage](docs/screenshots/14-mobile-home.png) |
+| Chatbot | ![IBM watsonx Assistant web chat](docs/screenshots/15-chatbot.png) |
 
 ## Architecture
 
