@@ -13,7 +13,8 @@
 
 <!-- Check if cart has items -->
 {% if cart and cart|length > 0 %}
-<table class="table table-bordered">
+<div class="table-responsive">
+<table class="table table-bordered align-middle mb-3">
   <!-- Table header -->
   <thead class="table-maroon">
     <tr>
@@ -49,21 +50,22 @@
       </td>
       
       <!-- Quantity update form -->
-      <td style="max-width:120px;">
-        <form method="post" action="{{ url_for('update_qty', pid=item.id) }}" class="d-flex">
+      <td class="cart-qty-cell">
+        <form method="post" action="{{ url_for('update_qty', pid=item.id) }}" class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-1">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           {% if item.size %}<input type="hidden" name="size" value="{{ item.size }}">{% endif %}
-          <input type="number" name="qty" value="{{ item.qty }}" min="1" {% if item.available_stock is not none %}max="{{ item.available_stock }}"{% endif %} class="form-control me-2">
-          <button class="btn btn-maroon btn-sm">Update</button>
+          <input type="number" name="qty" value="{{ item.qty }}" min="1" {% if item.available_stock is not none %}max="{{ item.available_stock }}"{% endif %} aria-label="Quantity for {{ item.name }}" class="form-control form-control-sm text-center cart-qty-input">
+          <button type="submit" class="btn btn-maroon btn-sm">Update</button>
         </form>
       </td>
       
       <!-- Subtotal for this item -->
-      <td class="fw-semibold">{{ item.line_total|currency }}</td>
+      <td class="fw-semibold text-nowrap">{{ item.line_total|currency }}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 
 <!-- Cart summary section -->
 <div class="card premium-card p-3">
