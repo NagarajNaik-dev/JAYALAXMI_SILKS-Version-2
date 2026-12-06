@@ -1298,6 +1298,20 @@ def inject_cart_count():
 
     return {"cart_count": sum(item['qty'] for item in cart)}
 
+# Provide role-appropriate dashboard back-link URL and label to templates.
+# Admin sessions receive Admin Dashboard; staff and other roles receive Staff Dashboard.
+@app.context_processor
+def inject_dashboard_link():
+    if session.get('user_role') == 'admin':
+        return {
+            "dashboard_url": url_for('admin_dashboard'),
+            "dashboard_label": "Admin Dashboard",
+        }
+    return {
+        "dashboard_url": url_for('staff_dashboard'),
+        "dashboard_label": "Staff Dashboard",
+    }
+
 NAV_CATEGORIES = [
     {"label": "Menswear", "endpoint": "menswear", "icon": "bi-person-standing"},
     {"label": "Womenswear", "endpoint": "womenswear", "icon": "bi-bag-heart"},

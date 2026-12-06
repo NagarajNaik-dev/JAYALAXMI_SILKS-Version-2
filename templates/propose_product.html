@@ -7,7 +7,12 @@
 <div class="row justify-content-center">
   <div class="col-md-8">
     <div class="card premium-card p-4">
-      <h3 class="mb-4 text-maroon">Propose New Product</h3>
+      <h3 class="mb-2 text-maroon">Propose New Product</h3>
+      <div class="mb-4">
+        <a href="{{ url_for('staff_catalog') }}" class="btn btn-outline-maroon btn-sm">
+          <i class="bi bi-arrow-left me-1"></i>Back to Catalog
+        </a>
+      </div>
       
       <form method="post" action="{{ url_for('propose_product') }}" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

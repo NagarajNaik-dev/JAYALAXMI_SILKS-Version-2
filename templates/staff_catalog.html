@@ -13,8 +13,8 @@
     </p>
   </div>
   <div class="d-flex flex-wrap gap-2">
-    <a href="{{ url_for('admin_dashboard' if session.get('user_role') == 'admin' else 'staff_dashboard') }}" class="btn btn-outline-maroon btn-sm">
-      <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+    <a href="{{ dashboard_url }}" class="btn btn-outline-maroon btn-sm">
+      <i class="bi bi-arrow-left me-1"></i>{{ dashboard_label }}
     </a>
     <a href="{{ url_for('staff_add_product') }}" class="btn btn-gold btn-sm">
       <i class="bi bi-plus-circle me-1"></i>Add Product

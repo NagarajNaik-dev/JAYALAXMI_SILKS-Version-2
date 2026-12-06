@@ -8,7 +8,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
   <h2 class="text-maroon">Feedback &amp; Reviews</h2>
-  <a href="{{ url_for('staff_dashboard') }}" class="btn btn-outline-maroon">Staff Dashboard</a>
+  <a href="{{ dashboard_url }}" class="btn btn-outline-maroon">{{ dashboard_label }}</a>
 </div>
 <ul class="nav nav-tabs mb-4">
   <li class="nav-item"><a class="nav-link {% if tab == 'reviews' %}active{% endif %}" href="{{ url_for('staff_feedback', tab='reviews') }}">Product reviews</a></li>

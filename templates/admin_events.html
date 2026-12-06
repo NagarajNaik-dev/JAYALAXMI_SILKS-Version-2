@@ -30,7 +30,7 @@
           <i class="bi bi-eye me-1"></i>Read-Only Staff View
         </span>
       {% endif %}
-      <a href="{{ url_for('admin_dashboard') if user_role == 'admin' else url_for('staff_dashboard') }}" class="btn btn-outline-maroon btn-sm">
+      <a href="{{ dashboard_url }}" class="btn btn-outline-maroon btn-sm">
         Back to Dashboard
       </a>
     </div>
