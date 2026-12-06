@@ -30,7 +30,7 @@
             {% for item in pending %}
             <tr>
               <td>
-                <img src="{{ item.image_filename|product_image_url }}" onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';" alt="{{ item.name }}" class="img-thumbnail" style="max-height: 80px; max-width: 80px; object-fit: cover;">
+                <img src="{{ item.image_filename|product_image_url }}" onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';" alt="{{ item.name }}" width="80" height="80" class="img-thumbnail" style="max-height: 80px; max-width: 80px; object-fit: cover;" {% if loop.index > 1 %}loading="lazy" decoding="async"{% endif %}>
               </td>
               <td>
                 <h6 class="mb-1">{{ item.name }}</h6>

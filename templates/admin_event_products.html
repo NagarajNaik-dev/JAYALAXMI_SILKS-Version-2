@@ -78,7 +78,8 @@
                       <div class="d-flex align-items-center gap-2">
                         <img src="{{ p.img|product_image_url }}" alt="{{ p.name }}"
                              onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
-                             class="rounded" style="width: 40px; height: 40px; object-fit: cover;">
+                             width="40" height="40" class="rounded" style="width: 40px; height: 40px; object-fit: cover;"
+                             {% if loop.index > 1 %}loading="lazy" decoding="async"{% endif %}>
                         <div>
                           <div class="fw-semibold small text-truncate" style="max-width: 170px;">{{ p.name }}</div>
                           <small class="text-muted">{{ p.category }} &bull; {{ p.brand }}</small>
@@ -178,7 +179,8 @@
                     <div class="d-flex align-items-center gap-2">
                       <img src="{{ p.img|product_image_url }}" alt="{{ p.name }}"
                            onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
-                           class="rounded" style="width: 38px; height: 38px; object-fit: cover;">
+                           width="38" height="38" class="rounded" style="width: 38px; height: 38px; object-fit: cover;"
+                           {% if loop.index > 1 %}loading="lazy" decoding="async"{% endif %}>
                       <div>
                         <div class="fw-semibold small text-truncate" style="max-width: 170px;">{{ p.name }}</div>
                         <small class="text-muted">{{ p.category }} &bull; {{ p.brand }}</small>

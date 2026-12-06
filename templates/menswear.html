@@ -13,7 +13,9 @@
     <div class="card premium-card h-100 text-center">
       <!-- Brand logo -->
       <img src="{{ url_for('static', filename='images/' ~ b|lower|replace(' ', '_') ~ '.png') }}"
-           alt="{{ b }}" class="card-img-top img-fluid p-3" style="max-height:160px; object-fit:contain;">
+           alt="{{ b }}" width="240" height="160" class="card-img-top img-fluid p-3"
+           style="max-height:160px; object-fit:contain;"
+           {% if loop.index > 3 %}loading="lazy" decoding="async"{% endif %}>
 
       <!--  brand name + Explore button -->
       <div class="card-body d-flex flex-column justify-content-between">

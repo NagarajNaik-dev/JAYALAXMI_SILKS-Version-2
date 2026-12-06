@@ -21,27 +21,31 @@
 </div>
 
 <!-- Filters Bar -->
-<div class="card p-3 border-0 shadow-sm bg-white mb-4 rounded-3">
+<form method="get" class="card p-3 border-0 shadow-sm bg-white mb-4 rounded-3">
   <div class="row g-2 align-items-center">
-    <div class="col-md-6">
+    <div class="col-md-5">
       <div class="input-group input-group-sm">
         <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
-        <input type="text" id="orderSearch" class="form-control" placeholder="Search orders by customer name, email, or order ID..." onkeyup="filterOrders()">
+        <input type="text" id="orderSearch" name="q" value="{{ search_query }}" class="form-control" placeholder="Search orders by customer, email, phone, ID, date, amount, or status...">
       </div>
     </div>
-    <div class="col-md-6 d-flex justify-content-md-end gap-1 flex-wrap">
-      <button class="btn btn-sm btn-outline-secondary active filter-btn" onclick="filterByStatus('all', this)">All</button>
-      <button class="btn btn-sm btn-outline-warning text-dark filter-btn" onclick="filterByStatus('Pending', this)">Pending</button>
-      <button class="btn btn-sm btn-outline-info text-dark filter-btn" onclick="filterByStatus('Processing', this)">Processing</button>
-      <button class="btn btn-sm btn-outline-primary filter-btn" onclick="filterByStatus('Shipped', this)">Shipped</button>
-      <button class="btn btn-sm btn-outline-success filter-btn" onclick="filterByStatus('Delivered', this)">Delivered</button>
-      <button class="btn btn-sm btn-outline-danger filter-btn" onclick="filterByStatus('Cancelled', this)">Cancelled</button>
+    <div class="col-md-4">
+      <select name="status" class="form-select form-select-sm">
+        <option value="">All statuses</option>
+        {% for status in ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'] %}
+          <option value="{{ status }}" {% if selected_status == status %}selected{% endif %}>{{ status }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3 d-flex gap-2">
+      <button type="submit" class="btn btn-sm btn-maroon">Filter</button>
+      {% if search_query or selected_status %}<a href="{{ url_for('staff_orders') }}" class="btn btn-sm btn-outline-secondary">Reset</a>{% endif %}
     </div>
   </div>
-</div>
+</form>
 
 <div class="card premium-card p-3">
-  {% if orders %}
+  {% if orders.items %}
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0" id="ordersTable">
       <thead class="table-maroon">
@@ -56,7 +60,7 @@
         </tr>
       </thead>
       <tbody>
-        {% for order in orders %}
+        {% for order in orders.items %}
         <tr id="order-{{ order.id }}" data-status="{{ order.status }}" data-search-email="{{ order.customer_email }}">
           <td>
             <strong>#{{ order.id }}</strong>
@@ -118,9 +122,20 @@
   {% endif %}
 </div>
 
-{% if orders %}
+{% if orders.pages > 1 %}
+<nav class="mt-3" aria-label="Order pages">
+  {% for page_number in orders.iter_pages() %}
+    {% if page_number %}
+      <a class="btn btn-sm {% if page_number == orders.page %}btn-maroon{% else %}btn-outline-maroon{% endif %}"
+         href="{{ url_for('staff_orders', page=page_number, q=search_query, status=selected_status) }}">{{ page_number }}</a>
+    {% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
+
+{% if orders.items %}
 <div id="orderModalsContainer">
-  {% for order in orders %}
+  {% for order in orders.items %}
   <!-- Order Inspector Modal -->
   <div class="modal fade" id="orderModal{{ order.id }}" tabindex="-1" aria-labelledby="orderModalLabel{{ order.id }}" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
@@ -241,34 +256,7 @@
 <script>
 (function () {
   'use strict';
-  let currentStatusFilter = 'all';
   let modalOpenInFlight = false;
-
-  window.filterByStatus = function (status, btn) {
-    currentStatusFilter = status;
-    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    window.applyFilters();
-  };
-
-  window.filterOrders = function () {
-    window.applyFilters();
-  };
-
-  window.applyFilters = function () {
-    const query = document.getElementById('orderSearch').value.toLowerCase();
-    const tbody = document.querySelector('#ordersTable > tbody');
-    if (!tbody) return;
-    const rows = tbody.querySelectorAll(':scope > tr');
-
-    rows.forEach(function (row) {
-      const rowStatus = row.getAttribute('data-status');
-      const rowText = ((row.textContent || row.innerText) + ' ' + (row.dataset.searchEmail || '')).toLowerCase();
-      const matchesStatus = (currentStatusFilter === 'all' || rowStatus === currentStatusFilter);
-      const matchesQuery = (!query || rowText.indexOf(query) > -1);
-      row.style.display = (matchesStatus && matchesQuery) ? '' : 'none';
-    });
-  };
 
   document.addEventListener('DOMContentLoaded', function () {
     const container = document.getElementById('orderModalsContainer');

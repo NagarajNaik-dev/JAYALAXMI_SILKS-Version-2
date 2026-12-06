@@ -21,7 +21,8 @@
       <!-- Product image -->
       <img src="{{ p.img|product_image_url }}"
            onerror="this.onerror=null;this.src='{{ product_placeholder_url }}';"
-           class="card-img-top small-img" alt="{{ p.name }}">
+           class="card-img-top small-img" alt="{{ p.name }}"
+           {% if loop.index > 3 %}loading="lazy" decoding="async"{% endif %}>
       
       <!-- Product details -->
       <div class="card-body d-flex flex-column">

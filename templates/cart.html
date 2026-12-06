@@ -196,7 +196,7 @@
                  alt="{{ p.name }}"
                  width="300"
                  height="375"
-                 loading="lazy"
+                 {% if loop.index > 4 %}loading="lazy" decoding="async"{% endif %}
                  class="w-100 h-100"
                  style="object-fit: cover;">
           </div>

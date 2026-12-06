@@ -21,7 +21,7 @@
   <table class="table align-middle">
     <thead class="table-maroon"><tr><th>Request</th><th>Order &amp; Item</th><th>Customer</th><th>Reason &amp; Due</th><th>Created</th><th>Quick Update</th></tr></thead>
     <tbody>
-      {% for item in returns %}
+      {% for item in returns.items %}
       {% set cur_status = normalize_return_status(item.status) %}
       {% set is_overdue = (cur_status not in ('Completed', 'Rejected')) and item.created_at and (now - item.created_at).total_seconds() > 172800 %}
       {% set row_transitions = transitions.get(cur_status, [cur_status]) %}
@@ -71,4 +71,14 @@
     </tbody>
   </table>
 </div>
+{% if returns.pages > 1 %}
+<nav class="mt-3" aria-label="Exchange request pages">
+  {% for page_number in returns.iter_pages() %}
+    {% if page_number %}
+      <a class="btn btn-sm {% if page_number == returns.page %}btn-maroon{% else %}btn-outline-maroon{% endif %}"
+         href="{{ url_for('staff_returns', page=page_number, q=request.args.get('q', ''), status=request.args.get('status', '')) }}">{{ page_number }}</a>
+    {% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
 {% endblock %}

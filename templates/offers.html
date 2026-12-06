@@ -60,7 +60,8 @@
                        style="object-fit: cover; transition: transform 0.3s ease;"
                        alt="{{ p.name }}"
                        onmouseover="this.style.transform='scale(1.05)'"
-                       onmouseout="this.style.transform='scale(1)'">
+                       onmouseout="this.style.transform='scale(1)'"
+                       {% if loop.index > 4 %}loading="lazy" decoding="async"{% endif %}>
                 </div>
               </a>
               <div class="card-body p-3 d-flex flex-column">

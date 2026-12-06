@@ -919,6 +919,19 @@ def _safe_terms_next_path(value):
     return value
 
 
+# Start request and SQL timings only for signed-in admin sessions.
+@app.before_request
+def start_admin_request_timing():
+    if session.get('user_id') is None or session.get('user_role') != 'admin':
+        return None
+    g._admin_request_started_at = time.perf_counter()
+    g._admin_db_metrics = {
+        'query_count': 0,
+        'db_ms': 0.0,
+        'slowest_statements': [],
+    }
+
+
 # Require current Terms acceptance before protected requests reach their route.
 # This applies to every method, with static files, health checks, and media exempt.
 @app.before_request
@@ -1043,6 +1056,30 @@ def add_security_headers(response):
     forwarded_proto = request.headers.get('X-Forwarded-Proto', '').split(',')[0].strip().lower()
     if request.is_secure or forwarded_proto == 'https':
         response.headers.setdefault('Strict-Transport-Security', 'max-age=15552000')
+    metrics = getattr(g, '_admin_db_metrics', None)
+    if (
+        metrics is not None
+        and session.get('user_id') is not None
+        and session.get('user_role') == 'admin'
+    ):
+        total_ms = (time.perf_counter() - g._admin_request_started_at) * 1000
+        response.headers['Server-Timing'] = (
+            f"total;dur={total_ms:.1f}, db;dur={metrics['db_ms']:.1f}, "
+            f"queries;desc=\"{metrics['query_count']}\""
+        )
+        if total_ms > 800:
+            slowest = '; '.join(
+                f'{duration_ms:.1f}ms {statement}'
+                for duration_ms, statement in metrics['slowest_statements']
+            )
+            app.logger.info(
+                'slow_admin_request path=%s total_ms=%.1f query_count=%d db_ms=%.1f slowest_statements=%s',
+                request.path,
+                total_ms,
+                metrics['query_count'],
+                metrics['db_ms'],
+                slowest,
+            )
     return response
 
 # --- DATABASE CONFIGURATION ---
@@ -1087,8 +1124,15 @@ if use_supabase:
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
         'pool_pre_ping': True,    # Verify connections before use (handles Supavisor timeouts)
         'pool_size': 5,           # Max persistent connections in the pool
-        'max_overflow': 10,       # Extra connections allowed under load
-        'pool_recycle': 300,      # Recycle connections every 5 min (Supavisor default timeout)
+        'max_overflow': 5,        # Extra connections allowed under load
+        'pool_recycle': 280,      # Recycle before the pooler's idle connection timeout
+        'connect_args': {
+            'connect_timeout': 10,
+            'keepalives': 1,
+            'keepalives_idle': 30,
+            'keepalives_interval': 10,
+            'keepalives_count': 5,
+        },
     }
 else:
     # --- LOCAL SQLite FALLBACK ---
@@ -1103,10 +1147,78 @@ else:
         app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + os.path.join(app.instance_path, 'shop.db')
 
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 7 * 24 * 60 * 60
 
 # Hook up SQLAlchemy and Flask-Migrate with our app.
 db.init_app(app)
 migrate = Migrate(app, db)
+
+_last_physical_connection_opened_at = None
+_connection_log_lock = threading.Lock()
+
+
+def _log_physical_database_connection(dbapi_connection, connection_record):
+    global _last_physical_connection_opened_at
+    opened_at = time.monotonic()
+    with _connection_log_lock:
+        previous_opened_at = _last_physical_connection_opened_at
+        _last_physical_connection_opened_at = opened_at
+    if previous_opened_at is None:
+        app.logger.info('New physical database connection opened; seconds_since_previous=unknown')
+    else:
+        app.logger.info(
+            'New physical database connection opened; seconds_since_previous=%.3f',
+            opened_at - previous_opened_at,
+        )
+
+
+def _record_admin_sql_start(conn, cursor, statement, parameters, context, executemany):
+    if not has_request_context():
+        return
+    metrics = getattr(g, '_admin_db_metrics', None)
+    if metrics is None:
+        return
+    context._admin_query_started_at = time.perf_counter()
+    context._admin_query_statement = statement
+    metrics['query_count'] += 1
+
+
+def _finish_admin_sql_timing(context):
+    if context is None or not hasattr(context, '_admin_query_started_at'):
+        return
+    if not has_request_context():
+        return
+    metrics = getattr(g, '_admin_db_metrics', None)
+    started_at = context._admin_query_started_at
+    statement = context._admin_query_statement
+    del context._admin_query_started_at
+    del context._admin_query_statement
+    if metrics is None:
+        return
+    duration_ms = (time.perf_counter() - started_at) * 1000
+    metrics['db_ms'] += duration_ms
+    statement_text = ' '.join(statement.split())
+    if len(statement_text) > 120:
+        statement_text = statement_text[:117] + '...'
+    metrics['slowest_statements'].append((duration_ms, statement_text))
+    metrics['slowest_statements'].sort(key=lambda entry: entry[0], reverse=True)
+    del metrics['slowest_statements'][3:]
+
+
+def _record_admin_sql_end(conn, cursor, statement, parameters, context, executemany):
+    _finish_admin_sql_timing(context)
+
+
+def _record_admin_sql_error(exception_context):
+    _finish_admin_sql_timing(exception_context.execution_context)
+
+
+with app.app_context():
+    _instrumented_engine = db.engine
+sa_event.listen(_instrumented_engine, 'connect', _log_physical_database_connection)
+sa_event.listen(_instrumented_engine, 'before_cursor_execute', _record_admin_sql_start)
+sa_event.listen(_instrumented_engine, 'after_cursor_execute', _record_admin_sql_end)
+sa_event.listen(_instrumented_engine, 'handle_error', _record_admin_sql_error)
 
 # Mark event or gift caches for refresh when related rows change in a transaction.
 # The SQLAlchemy session event runs before each commit and stores flags on that session.
@@ -1655,17 +1767,20 @@ def active_return_request(order_id, line_index=None):
 # Return order-line positions that can start a new exchange request.
 # It excludes lines with an active request and returns an empty list if the order
 # is not eligible or has an older order-wide request.
-def eligible_exchange_line_indices(order):
+def eligible_exchange_line_indices(order, active_requests=None):
     """Return 0-based indices of order.items eligible for a new exchange request."""
     if not order or not return_eligibility(order):
         return []
     items = list(order.items or [])
     if not items:
         return []
-    active_list = ReturnRequest.query.filter(
-        ReturnRequest.order_id == order.id,
-        ReturnRequest.status != 'Rejected'
-    ).all()
+    if active_requests is None:
+        active_list = ReturnRequest.query.filter(
+            ReturnRequest.order_id == order.id,
+            ReturnRequest.status != 'Rejected'
+        ).all()
+    else:
+        active_list = [rr for rr in active_requests if rr.status != 'Rejected']
     if any(rr.order_line_index is None for rr in active_list):
         return []
     blocked = {rr.order_line_index for rr in active_list if rr.order_line_index is not None}
@@ -1780,6 +1895,29 @@ def review_is_verified(user_id, product_id):
         any(item.get('id') == product_id for item in (order.items or []))
         for order in orders
     )
+
+
+# Resolve purchase verification for a rendered set of reviews using one order query.
+def verified_review_pairs(reviews):
+    if not reviews:
+        return set()
+    user_ids = {review.user_id for review in reviews}
+    purchased_products_by_user = defaultdict(set)
+    if user_ids:
+        order_lines = db.session.query(Order.user_id, Order.items).filter(
+            Order.user_id.in_(user_ids)
+        ).all()
+        for user_id, items in order_lines:
+            for item in items or []:
+                product_id = item.get('id')
+                if product_id is not None:
+                    purchased_products_by_user[user_id].add(product_id)
+    return {
+        (review.user_id, review.product_id)
+        for review in reviews
+        if review.product_id in purchased_products_by_user.get(review.user_id, set())
+    }
+
 
 # Serve the site's favicon to any visitor.
 # GET /favicon.ico is public and reads the file from Flask's static directory.
@@ -1963,19 +2101,22 @@ def product_detail(pid):
         needs_sizing = False
     
     rating = product_rating_map([product.id]).get(product.id, {'average': 0, 'count': 0})
-    breakdown = {
-        value: ProductReview.query.filter_by(
-            product_id=product.id, rating=value, is_visible=True
-        ).count()
-        for value in range(5, 0, -1)
-    }
+    breakdown_counts = dict(
+        db.session.query(ProductReview.rating, db.func.count(ProductReview.id))
+        .filter_by(product_id=product.id, is_visible=True)
+        .group_by(ProductReview.rating)
+        .all()
+    )
+    breakdown = {value: breakdown_counts.get(value, 0) for value in range(5, 0, -1)}
     page = request.args.get('page', 1, type=int)
     reviews = (
         ProductReview.query
+        .options(joinedload(ProductReview.user))
         .filter_by(product_id=product.id, is_visible=True)
         .order_by(ProductReview.created_at.desc())
         .paginate(page=max(page, 1), per_page=10, error_out=False)
     )
+    verified_reviews = verified_review_pairs(reviews.items)
     review_by_user = None
     if session.get('user_id'):
         review_by_user = ProductReview.query.filter_by(
@@ -1984,7 +2125,7 @@ def product_detail(pid):
     return render_template(
         "product_detail.html", product=product, needs_sizing=needs_sizing,
         rating=rating, breakdown=breakdown, reviews=reviews,
-        review_by_user=review_by_user
+        review_by_user=review_by_user, verified_reviews=verified_reviews
     )
 
 # Save or update the signed-in customer's rating and comment for an active product.
@@ -2618,7 +2759,10 @@ def my_orders():
         .order_by(Order.id.desc())
         .all()
     )
-    eligible_lines_by_order = {order.id: eligible_exchange_line_indices(order) for order in orders}
+    eligible_lines_by_order = {
+        order.id: eligible_exchange_line_indices(order, active_requests=order.return_requests)
+        for order in orders
+    }
     requests_by_order = {}
     return_requests = {}
     latest_return_requests = {}
@@ -2843,11 +2987,14 @@ def serve_return_photo(return_id, photo_id):
     ).first()
     if not photo:
         abort(404)
-    return send_file(
+    response = send_file(
         io.BytesIO(photo.data),
         mimetype=photo.content_type,
-        download_name=f"return-{return_id}-photo-{photo.id}.jpg"
+        download_name=f"return-{return_id}-photo-{photo.id}.jpg",
+        max_age=0,
     )
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 # Cancel an order owned by the signed-in customer while it is Pending or Processing.
 # POST /orders/<order_id>/cancel restores tracked product and gift stock once.
@@ -2880,22 +3027,32 @@ def cancel_order(order_id):
 @app.route('/admin/dashboard')
 @admin_required
 def admin_dashboard():
-    orders = Order.query.options(joinedload(Order.gifts)).order_by(Order.id.desc()).all()
+    order_page = max(request.args.get('order_page', 1, type=int), 1)
+    feedback_page = max(request.args.get('feedback_page', 1, type=int), 1)
+    order_pagination = (
+        Order.query.options(joinedload(Order.gifts))
+        .order_by(Order.id.desc())
+        .paginate(page=order_page, per_page=25, error_out=False)
+    )
     user_count = User.query.count()
     staff_count = User.query.filter_by(role='staff').count()
     pending_approvals_count = (
         PendingProduct.query.filter_by(status='pending').count()
         + DeletionRequest.query.filter_by(status='Pending').count()
     )
-    feedback_entries = Feedback.query.order_by(Feedback.created_at.desc(), Feedback.id.desc()).all()
+    feedback_pagination = Feedback.query.order_by(
+        Feedback.created_at.desc(), Feedback.id.desc()
+    ).paginate(page=feedback_page, per_page=25, error_out=False)
     unread_feedback_count = Feedback.query.filter_by(status='Unread').count()
     return render_template(
         "admin_dashboard.html",
-        orders=orders,
+        orders=order_pagination.items,
+        order_pagination=order_pagination,
         user_count=user_count,
         staff_count=staff_count,
         pending_approvals_count=pending_approvals_count,
-        feedback_entries=feedback_entries,
+        feedback_entries=feedback_pagination.items,
+        feedback_pagination=feedback_pagination,
         unread_feedback_count=unread_feedback_count
     )
 
@@ -3644,7 +3801,10 @@ def staff_dashboard():
     products_count = Product.query.filter(Product.is_active.is_(True)).count()
     pending_proposals_count = PendingProduct.query.filter_by(status='pending').count()
     recent_orders = Order.query.order_by(Order.id.desc()).limit(10).all()
-    feedback_entries = Feedback.query.order_by(Feedback.created_at.desc(), Feedback.id.desc()).all()
+    feedback_page = max(request.args.get('feedback_page', 1, type=int), 1)
+    feedback_pagination = Feedback.query.order_by(
+        Feedback.created_at.desc(), Feedback.id.desc()
+    ).paginate(page=feedback_page, per_page=25, error_out=False)
     unread_feedback_count = Feedback.query.filter_by(status='Unread').count()
     return render_template(
         'staff_dashboard.html',
@@ -3653,7 +3813,8 @@ def staff_dashboard():
         products_count=products_count,
         pending_proposals_count=pending_proposals_count,
         recent_orders=recent_orders,
-        feedback_entries=feedback_entries,
+        feedback_entries=feedback_pagination.items,
+        feedback_pagination=feedback_pagination,
         unread_feedback_count=unread_feedback_count
     )
 
@@ -3769,8 +3930,47 @@ def staff_add_product():
 @app.route('/staff/orders')
 @staff_required
 def staff_orders():
-    orders = Order.query.options(joinedload(Order.gifts)).order_by(Order.id.desc()).all()
-    return render_template('staff_orders.html', orders=orders)
+    search = request.args.get('q', '').strip()
+    status = request.args.get('status', '').strip()
+    valid_statuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
+    if status not in valid_statuses:
+        status = ''
+    query = Order.query.options(joinedload(Order.gifts))
+    if search:
+        pattern = f'%{search}%'
+        amount_search = search.replace(',', '')
+        amount_match = db.cast(Order.total_amount, db.String).ilike(pattern)
+        if amount_search != search:
+            amount_match = or_(
+                amount_match,
+                db.cast(Order.total_amount, db.String).ilike(f'%{amount_search}%'),
+            )
+        gift_count = db.session.query(db.func.count(OrderGift.id)).filter(
+            OrderGift.order_id == Order.id
+        ).scalar_subquery()
+        query = query.filter(or_(
+            Order.customer_name.ilike(pattern),
+            Order.customer_email.ilike(pattern),
+            Order.customer_phone.ilike(pattern),
+            Order.status.ilike(pattern),
+            db.cast(Order.created_at, db.String).ilike(pattern),
+            amount_match,
+            db.and_(
+                gift_count > 0,
+                db.cast(gift_count, db.String).ilike(pattern),
+            ),
+            db.cast(Order.id, db.String).ilike(pattern),
+        ))
+    if status:
+        query = query.filter(Order.status == status)
+    orders = query.order_by(Order.id.desc()).paginate(
+        page=max(request.args.get('page', 1, type=int), 1),
+        per_page=25,
+        error_out=False,
+    )
+    return render_template(
+        'staff_orders.html', orders=orders, search_query=search, selected_status=status
+    )
 
 # Update an order status and record which staff member made the change.
 # POST /staff/order/<order_id>/status requires staff or admin access.
@@ -3830,10 +4030,18 @@ def staff_returns():
         (ReturnRequest.status == 'Requested', 0),
         else_=1
     )
-    returns = query.order_by(
+    returns = query.options(
+        joinedload(ReturnRequest.order),
+        joinedload(ReturnRequest.user),
+        joinedload(ReturnRequest.exchange_product),
+    ).order_by(
         requested_first,
         ReturnRequest.created_at.asc()
-    ).all()
+    ).paginate(
+        page=max(request.args.get('page', 1, type=int), 1),
+        per_page=25,
+        error_out=False,
+    )
     return render_template(
         'staff_returns.html', returns=returns, statuses=RETURN_STATUSES,
         transitions=RETURN_STATUS_TRANSITIONS,
@@ -4031,9 +4239,13 @@ def staff_feedback():
             Product.name.ilike(pattern), User.name.ilike(pattern),
             User.email.ilike(pattern), ProductReview.comment.ilike(pattern)
         ))
-    reviews = review_query.order_by(ProductReview.created_at.desc()).paginate(
-        page=review_page, per_page=20, error_out=False
+    reviews = review_query.options(
+        joinedload(ProductReview.user),
+        joinedload(ProductReview.product),
+    ).order_by(ProductReview.created_at.desc()).paginate(
+        page=review_page, per_page=25, error_out=False
     )
+    verified_reviews = verified_review_pairs(reviews.items) if tab == 'reviews' else set()
     thirty_days_ago = datetime.datetime.utcnow() - datetime.timedelta(days=30)
     total_reviews = ProductReview.query.count()
     overall_average = db.session.query(db.func.avg(ProductReview.rating)).scalar()
@@ -4049,11 +4261,13 @@ def staff_feedback():
             Feedback.message.ilike(pattern)
         ))
     feedback_entries = feedback_query.order_by(Feedback.created_at.desc()).paginate(
-        page=feedback_page, per_page=20, error_out=False
+        page=feedback_page, per_page=25, error_out=False
     )
     return render_template(
         'staff_feedback.html', tab=tab, reviews=reviews,
-        feedback_entries=feedback_entries, products=Product.query.order_by(Product.name).all(),
+        feedback_entries=feedback_entries,
+        verified_reviews=verified_reviews,
+        products=Product.query.order_by(Product.name).all(),
         total_reviews=total_reviews,
         overall_average=round(float(overall_average), 1) if overall_average else 0,
         recent_low_reviews=recent_low_reviews,
@@ -4222,7 +4436,13 @@ def staff_catalog():
     if selected_category:
         prod_query = prod_query.filter(db.func.lower(Product.category) == selected_category.lower())
 
-    products = prod_query.order_by(Product.category.asc(), Product.brand.asc(), Product.id.asc()).all()
+    products = prod_query.order_by(
+        Product.category.asc(), Product.brand.asc(), Product.id.asc()
+    ).paginate(
+        page=max(request.args.get('page', 1, type=int), 1),
+        per_page=25,
+        error_out=False,
+    )
     return render_template(
         'staff_catalog.html',
         categories=categories,

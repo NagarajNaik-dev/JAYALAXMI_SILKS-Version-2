@@ -389,6 +389,8 @@ Create a Render Web Service from the repository and configure:
 
 Set `USE_SUPABASE=true`, `SUPABASE_DB_URL`, `SECRET_KEY`, `ADMIN_EMAIL`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET` in Render's environment settings. Do not set `FLASK_DEBUG=true` in production. The repository has no Render manifest; these are dashboard settings.
 
+Use the existing Supabase Supavisor pooler URL on port `6543` for `SUPABASE_DB_URL`. When `USE_SUPABASE=true`, the app applies its PostgreSQL connection-pool, timeout, and TCP keepalive settings automatically; SQLite does not use these options. No additional Render environment variables are required.
+
 Register `https://jayalaxmi-silks-version-2.onrender.com/auth/google/callback` as an authorized Google OAuth redirect URI.
 
 The GitHub Actions workflow at `.github/workflows/supabase-keepalive.yml` runs `SELECT 1` on Supabase every Monday and Thursday at 06:00 UTC, with a manual dispatch option. Add `SUPABASE_DB_URL` as a GitHub Actions repository secret for the workflow; do not put it in workflow source.
