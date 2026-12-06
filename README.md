@@ -283,15 +283,6 @@ erDiagram
 | Return-photo privacy | `serve_return_photo` returns a photo only to its owning customer or staff/admin; unauthorized/missing requests return 404. |
 | Reverse-proxy headers | `ProxyFix` is configured for one trusted proxy hop for forwarded client, scheme, host, and prefix headers. |
 
-### Known limitations and future hardening
-
-- No Supabase row-level-security policies or SQL policy files are defined in this repository; access control is enforced in the Flask application.
-- The security tests explicitly confirm there is no Content Security Policy header. Add one after accounting for the Google and IBM web-chat origins.
-- Event and gift caches are per-process rather than shared across Render workers.
-- Product and exchange-photo bytes are stored in PostgreSQL; object storage could reduce database growth.
-- Set `ADMIN_EMAIL` explicitly. The current OAuth callback has a source-defined fallback if it is omitted, and the admin UI does not promote an existing user to admin.
-- `.gitignore` excludes `scripts/`; confirm the test scripts are tracked in your repository if you want them available in a fresh clone.
-
 ## Testing
 
 The ten local application test scripts set `USE_SUPABASE=false` and use `sqlite:///:memory:` before importing the app. The two concurrency suites additionally create and remove a temporary SQLite file for their cross-thread race checks. Run each script from the repository root in a fresh process:
